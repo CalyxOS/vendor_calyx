@@ -22,6 +22,7 @@ docstring-code-format = true
 select = ["COM812", "E", "F", "I", "PYI", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
+"scripts/signing/vendor.yubihsm.interceptor.py" = ["E402"]
 "scripts/signing/apksigner_signing_helper.py" = ["E402"]
 "scripts/pkcs11/*.py" = ["E402"]
 "scripts/signing/signing_helper.py" = ["E402"]
