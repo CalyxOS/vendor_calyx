@@ -537,7 +537,7 @@ def test_release_hosts_the_signing_server_for_its_tools(
 @pytest.mark.parametrize(
     ("tool", "avb", "payload"),
     [
-        ({"AVB_SIGNING_HELPER_TOOL": "openssl"}, "openssl.sh", "server.py"),
+        ({"AVB_SIGNING_HELPER_TOOL": "python"}, "py", "server.py"),
         ({"PAYLOAD_SIGNER_TOOL": "python"}, "server.py", "py"),
         ({"SIGNING_HELPER_TOOL": "python"}, "py", "py"),
     ],
@@ -559,9 +559,7 @@ def test_release_keeps_a_chosen_signing_helper(
     assert result.returncode == 0, result.stderr
     assert recorded is not None
     argv = " ".join(recorded["argv"])
-    avb_dir = SCRIPTS_DIR / "pkcs11" if avb.endswith(".sh") else HELPERS
-
-    assert f"--signing_helper {avb_dir}/signing_helper.{avb} " in argv + " "
+    assert f"--signing_helper {HELPERS}/signing_helper.{avb} " in argv + " "
     assert f"--payload_signer {HELPERS}/payload_signer.{payload} " in (
         argv + " "
     )
