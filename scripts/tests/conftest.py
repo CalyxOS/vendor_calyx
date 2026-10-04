@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import shutil
 import signal
@@ -32,6 +33,10 @@ from signing.native_libraries import (
     SOFTHSM_MODULE_PATHS,
     find_library,
 )
+
+_YUBIHSM_SPEC = importlib.util.find_spec("yubihsm")
+assert _YUBIHSM_SPEC is not None and _YUBIHSM_SPEC.origin is not None
+YUBIHSM_SDK = str(Path(_YUBIHSM_SPEC.origin).resolve().parents[1])
 
 
 @pytest.fixture
