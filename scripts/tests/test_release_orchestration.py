@@ -1196,7 +1196,7 @@ def test_release_requires_yubihsm_credentials(release_tree: Path) -> None:
     result = run_release(
         release_tree,
         "bramble",
-        environment={"PKCS11_VENDOR": "yubihsm", "PKCS11_MODULE": "/dev/null"},
+        environment={"PKCS11_VENDOR": "yubihsm"},
     )
 
     assert result.returncode == 1
