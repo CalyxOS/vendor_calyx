@@ -38,6 +38,7 @@ from signing.vendor_yubihsm import (
     restart_connector,
     yubihsm_lock,
 )
+from signing.vendor_yubihsm_connector import DEFAULT_CONNECTOR_URL
 
 _NUM_TRIES = 2
 _FAIL_SLEEP_TIME = 15
@@ -201,7 +202,7 @@ def extract_logs(comment: str) -> None:
     config = YubiHsmConfig(
         connector_url=os.environ.get(
             "YUBIHSM_CONNECTOR",
-            "http://127.0.0.1:12345",
+            DEFAULT_CONNECTOR_URL,
         ),
         auth_key=os.environ["YUBIHSM_AUTHKEY"],
         password=os.environ["YUBIHSM_PASSWORD"],
