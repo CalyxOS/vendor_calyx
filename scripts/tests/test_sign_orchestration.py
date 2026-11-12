@@ -1076,27 +1076,6 @@ def test_sign_orchestrate_cleans_up_when_terminated(
     assert not list((sign_tree / "tmp").glob("signing_tmp.*"))
 
 
-def test_sign_orchestrator_applies_a_keymapper_files_key_dir(
-    tmp_path: Path,
-) -> None:
-    plugin = tmp_path / "keymapper.plugin.py"
-    plugin.write_text(
-        "from signing.keymap import Id2bKeymapper\n"
-        "class PluginKeymapper(Id2bKeymapper):\n"
-        "    def key_dir(self, environment):\n"
-        "        environment['KEY_DIR'] = 'plugin-keys/'\n"
-        "        return 'plugin-keys/'\n"
-        "def create_keymapper(environment, metadata, *, extra_devices):\n"
-        "    return PluginKeymapper(metadata, extra_devices=extra_devices)\n",
-    )
-    environment = {"KEYMAPPER_FILE": str(plugin)}
-    orchestrator = _orchestrator(tmp_path, environment)
-
-    orchestrator.keymapper()
-
-    assert environment["KEY_DIR"] == "plugin-keys/"
-
-
 def test_sign_orchestrate_reports_an_unreadable_free_space(
     sign_tree: Path,
 ) -> None:

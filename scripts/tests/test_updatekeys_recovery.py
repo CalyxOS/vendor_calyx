@@ -79,7 +79,6 @@ class Tree:
     """
 
     root: Path
-    keymapper_file: str | None = None
 
     @property
     def keys(self) -> Path:
@@ -97,8 +96,6 @@ class Tree:
             "PATH": f"{self.root / 'mock-bin'}:/usr/bin:/bin",
             "AVBTOOL_BIN": str(tools / "avbtool"),
         }
-        if self.keymapper_file:
-            environment["KEYMAPPER_FILE"] = self.keymapper_file
         environment.update(overrides)
         return run(
             [SCRIPTS_DIR / "updatekeys.sh", f"keys/{device}", SUBJECT],
@@ -135,11 +132,7 @@ class Tree:
         path.write_text(contents)
 
 
-def install_tree(
-    root: Path,
-    *,
-    keymapper_config: dict[str, str] | None = None,
-) -> Tree:
+def install_tree(root: Path) -> Tree:
     tools = root / "tools"
     tools.mkdir(parents=True)
     install_executable(tools / "avbtool", AVBTOOL)
@@ -148,20 +141,7 @@ def install_tree(
     mock_directory.mkdir()
     install_executable(mock_directory / "openssl", OPENSSL)
 
-    keymapper_file = None
-    if keymapper_config:
-        keymapper_file = str(root / "keymapper.id2b.configured.py")
-        Path(keymapper_file).write_text(
-            "from signing.keymap import Id2bConfig, Id2bKeymapper\n"
-            "\n"
-            "def create_keymapper(environment, metadata, *, extra_devices):\n"
-            "    return Id2bKeymapper(\n"
-            "        metadata,\n"
-            "        extra_devices=extra_devices,\n"
-            f"        config=Id2bConfig(**{keymapper_config!r}),\n"
-            "    )\n",
-        )
-    return Tree(root, keymapper_file)
+    return Tree(root)
 
 
 def assert_derived_from_private_keys(manifest: Manifest) -> None:
@@ -315,36 +295,6 @@ def test_orphaned_avb_public_keys_are_replaced(tmp_path: Path) -> None:
 
     manifest = tree.succeed()
     assert_derived_from_private_keys(manifest)
-
-
-def test_separate_vbmeta_system_key_recovers_and_is_kept(
-    tmp_path: Path,
-) -> None:
-    tree = install_tree(
-        tmp_path,
-        keymapper_config={"avb_consolidation": "none"},
-    )
-    failed = tree.fail(FAIL_OPENSSL_OUTPUT="keys/0x2008.pem")
-    assert "0x2000.pem" in failed
-    assert "0x2008.pem" not in failed
-
-    recovered = tree.succeed()
-    assert "0x2008.pem" in recovered
-    assert tree.succeed() == recovered
-
-
-def test_separate_apex_payload_keys(tmp_path: Path) -> None:
-    tree = install_tree(
-        tmp_path,
-        keymapper_config={"apex_consolidation": "none"},
-    )
-
-    manifest = tree.succeed()
-
-    assert_derived_from_private_keys(manifest)
-    payload_keys = [path for path in manifest if path.startswith("0x13")]
-    for suffix in (".pem", ".avbpubkey"):
-        assert sum(path.endswith(suffix) for path in payload_keys) == 55
 
 
 def test_runtime_key_migration_recovers_from_move_failure(

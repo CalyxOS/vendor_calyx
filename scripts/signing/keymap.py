@@ -9,7 +9,6 @@ Resolve logical keys from signing metadata to physical key identities.
 from __future__ import annotations
 
 import abc
-import importlib.util
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
@@ -17,8 +16,6 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .metadata import SigningMetadata
-
-_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 
 _LEGACY_CORE_ALIASES = {
     "bluetooth": "com.android.bluetooth",
@@ -936,38 +933,31 @@ def load_keymapper(
     metadata: SigningMetadata,
 ) -> Keymapper:
     """
-    Select the keymapper KEYMAPPER_FILE or KEYMAPPER names.
-
-    KEYMAPPER_FILE names a Python file, relative paths resolving against
-    the scripts directory, whose create_keymapper(environment, metadata,
-    *, extra_devices) returns an instance of a Keymapper subclass.
+    Select the built-in keymapper KEYMAPPER names.
 
     Args:
-        environment: Process environment to read KEYMAPPER_FILE, KEYMAPPER,
-            KEYMAP_FILE and EXTRA_DEVICES from.
+        environment: Process environment to read KEYMAPPER, KEYMAP_FILE and
+            EXTRA_DEVICES from.
         metadata: Validated signing metadata.
 
     Returns:
-        The KEYMAPPER_FILE keymapper, the legacy keymapper when neither is
-        set, or the id2b or static keymapper.
+        The legacy keymapper when KEYMAPPER is unset, or the id2b or static
+        keymapper.
 
     Raises:
-        ValueError: If KEYMAPPER_FILE is not a Python keymapper, or
+        ValueError: If KEYMAPPER_FILE is set, or
             KEYMAPPER names no keymapper, or KEYMAPPER=static comes without
             KEYMAP_FILE or with one that does not exist.
     """
     extra_devices = environment.get("EXTRA_DEVICES", "").split()
-    keymapper_file = environment.get("KEYMAPPER_FILE", "")
-    name = keymapper_file or environment.get("KEYMAPPER") or "legacy"
-    keymapper: Keymapper
-    if keymapper_file:
-        keymapper = _load_keymapper_file(
-            Path(keymapper_file),
-            environment,
-            metadata,
-            extra_devices,
+    if environment.get("KEYMAPPER_FILE"):
+        raise ValueError(
+            "KEYMAPPER_FILE is no longer supported. Set KEYMAPPER to "
+            "legacy, id2b or static.",
         )
-    elif name == "legacy":
+    name = environment.get("KEYMAPPER") or "legacy"
+    keymapper: Keymapper
+    if name == "legacy":
         keymapper = LegacyKeymapper(metadata)
     elif name == "id2b":
         keymapper = Id2bKeymapper(metadata, extra_devices=extra_devices)
@@ -984,51 +974,6 @@ def load_keymapper(
     else:
         raise ValueError(f"Could not find keymapper '{name}'.")
     print(f"Using keymapper: {name}", file=sys.stderr)
-    return keymapper
-
-
-def _load_keymapper_file(
-    path: Path,
-    environment: Mapping[str, str],
-    metadata: SigningMetadata,
-    extra_devices: Sequence[str],
-) -> Keymapper:
-    if not path.is_absolute():
-        path = _SCRIPTS_DIR / path
-    if path.suffix != ".py":
-        raise ValueError(
-            f"KEYMAPPER_FILE {path} is not a Python keymapper (*.py).",
-        )
-    if not path.is_file():
-        raise ValueError(f"Could not find KEYMAPPER_FILE {path}.")
-    spec = importlib.util.spec_from_file_location("_signing_keymapper", path)
-    if spec is None or spec.loader is None:
-        raise ValueError(f"Cannot import KEYMAPPER_FILE {path}.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception as error:
-        del sys.modules[spec.name]
-        raise ValueError(
-            f"Cannot load KEYMAPPER_FILE {path} ({error}).",
-        ) from error
-    create = getattr(module, "create_keymapper", None)
-    if create is None:
-        raise ValueError(
-            f"KEYMAPPER_FILE {path} does not define create_keymapper().",
-        )
-    try:
-        keymapper = create(environment, metadata, extra_devices=extra_devices)
-    except Exception as error:
-        raise ValueError(
-            f"create_keymapper() in KEYMAPPER_FILE {path} failed ({error}).",
-        ) from error
-    if not isinstance(keymapper, Keymapper):
-        raise ValueError(
-            f"create_keymapper() in KEYMAPPER_FILE {path} returned "
-            f"{type(keymapper).__name__}, not a Keymapper.",
-        )
     return keymapper
 
 
