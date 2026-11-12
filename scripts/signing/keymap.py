@@ -11,9 +11,8 @@ from __future__ import annotations
 import abc
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from types import MappingProxyType
 
 from .metadata import SigningMetadata
 
@@ -513,59 +512,16 @@ class LegacyKeymapper(_BaseKeymapper):
         raise ValueError(f"unsupported legacy key type: {key_type}")
 
 
-@dataclass(frozen=True, slots=True)
-class Id2bConfig:
-    """
-    Configurable policies and ID ranges for the two-byte keymapper.
-    """
-
-    device_prefix_start: int = 0x20
-    device_prefix_end: int = 0xFE
-    key_type_to_prefix: Mapping[str, int] = field(
-        default_factory=lambda: MappingProxyType(
-            {
-                "avb": 0x10,
-                "core": 0x11,
-                "apex_container": 0x12,
-                "apex_payload": 0x13,
-                "apex_apk": 0x14,
-                "app": 0x15,
-                "repo": 0x16,
-            },
-        ),
-    )
-    per_device_offsets: Mapping[str, int] = field(
-        default_factory=lambda: MappingProxyType(
-            {
-                "avb": 0x00,
-                "core": 0x10,
-                "apex_container": 0x30,
-                "apex_payload": 0x80,
-                "apex_apk": 0xD0,
-            },
-        ),
-    )
-    key_is_per_device: Mapping[str, bool] = field(
-        default_factory=lambda: MappingProxyType(
-            {
-                "avb": True,
-                "ota": True,
-                "releasekey": False,
-                "core": False,
-                "app": False,
-                "repo": False,
-                "apex_container": False,
-                "apex_payload": False,
-                "apex_apk": False,
-            },
-        ),
-    )
-    avb_consolidation: str = "all"
-    apex_consolidation: str = "dual"
-    ota_key_type: str = "avb"
-    ota_key_name: str = "vbmeta"
-    release_key_type: str = "core"
-    release_key_name: str = _TESTKEY_NAME
+_DEVICE_PREFIX_START = 0x20
+_DEVICE_PREFIX_END = 0xFE
+_SHARED_KEY_PREFIXES = {
+    "core": 0x11,
+    "apex_container": 0x12,
+    "apex_payload": 0x13,
+    "apex_apk": 0x14,
+    "app": 0x15,
+    "repo": 0x16,
+}
 
 
 class Id2bKeymapper(_BaseKeymapper):
@@ -578,7 +534,6 @@ class Id2bKeymapper(_BaseKeymapper):
         metadata: SigningMetadata,
         *,
         extra_devices: Sequence[str] = (),
-        config: Id2bConfig = Id2bConfig(),
     ):
         """
         Create a mapper for a set of metadata.
@@ -590,16 +545,14 @@ class Id2bKeymapper(_BaseKeymapper):
                 EXTRA_DEVICES. A device already in all_devices
                 keeps its index. The appended key IDs depend on the order of
                 extra_devices.
-            config: ID ranges and consolidation strategies.
 
         Returns:
             None.
 
         Raises:
-            ValueError: If the mapping configuration is invalid.
+            ValueError: If the devices exhaust the two-byte ID range.
         """
         self.metadata = metadata
-        self.config = config
         self._indices = {
             name: {value: index for index, value in enumerate(values) if value}
             for name, values in metadata.arrays.items()
@@ -611,61 +564,16 @@ class Id2bKeymapper(_BaseKeymapper):
         self._indices["all_devices"] = {
             value: index for index, value in enumerate(all_devices) if value
         }
-        self._all_devices_count = len(all_devices)
-        self._validate_config()
-
-    def _validate_config(self) -> None:
-        """
-        Reject ID-range exhaustion, a device prefix range that does not fit
-        one byte or overlaps a key type prefix, and unsupported
-        consolidation strategies.
-
-        Returns:
-            None.
-
-        Raises:
-            ValueError: If an ID range is exhausted, out of one byte or
-                overlapping, or a strategy is unsupported.
-        """
-        start = self.config.device_prefix_start
-        end = self.config.device_prefix_end
-        if end > 0xFF:
+        if len(all_devices) > _DEVICE_PREFIX_END - _DEVICE_PREFIX_START + 1:
             raise ValueError(
-                f"device prefix end 0x{end:02x} does not fit one byte",
+                "all_devices exceeds the two-byte ID range",
             )
-        overlapping = sorted(
-            key_type
-            for key_type, prefix in self.config.key_type_to_prefix.items()
-            if start <= prefix <= end
-        )
-        if overlapping:
-            raise ValueError(
-                f"device prefix range 0x{start:02x}-0x{end:02x} overlaps the "
-                f"prefix of key types {', '.join(overlapping)}",
-            )
-        device_count = self._all_devices_count
-        available = end - start + 1
-        if device_count > available:
-            raise ValueError(
-                "all_devices exceeds the configured two-byte ID range",
-            )
-        if self.config.avb_consolidation not in {"all", "delegated", "none"}:
-            raise ValueError("invalid AVB consolidation strategy")
-        if self.config.apex_consolidation not in {
-            "single",
-            "dual",
-            "triple",
-            "combined",
-            "none",
-        }:
-            raise ValueError("invalid APEX consolidation strategy")
 
     def is_per_device(self, key_type: str, key_name: str) -> bool:
         """
         Resolve whether a logical key receives a distinct ID per device.
 
-        OTA and the historical release key have policies separate from the key
-        type to which they eventually alias.
+        AVB and OTA keys are per-device; the remaining types are shared.
 
         Args:
             key_type: Metadata category containing the key.
@@ -677,17 +585,11 @@ class Id2bKeymapper(_BaseKeymapper):
         Raises:
             ValueError: If no per-device policy exists for the key category.
         """
-        lookup = key_type
-        if key_type == "other" and key_name == "ota":
-            lookup = "ota"
-        elif key_type == "core" and key_name in _RELEASE_KEY_NAMES:
-            lookup = "releasekey"
-        try:
-            return self.config.key_is_per_device[lookup]
-        except KeyError as error:
-            raise ValueError(
-                f"no per-device policy for key type {lookup}",
-            ) from error
+        if key_type == "avb" or (key_type == "other" and key_name == "ota"):
+            return True
+        if key_type in _SHARED_KEY_PREFIXES:
+            return False
+        raise ValueError(f"no per-device policy for key type {key_type}")
 
     def _canonical_key(self, key_type: str, key_name: str) -> tuple[str, str]:
         """
@@ -701,32 +603,16 @@ class Id2bKeymapper(_BaseKeymapper):
             The canonical key category and name.
         """
         if key_type == "avb":
-            if self.config.avb_consolidation == "all":
-                key_name = "vbmeta"
-            elif (
-                self.config.avb_consolidation == "delegated"
-                and key_name != "vbmeta"
-            ):
-                key_name = self.metadata.arrays["keys_avb"][1]
+            key_name = "vbmeta"
         elif key_type in {"apex_container", "apex_payload", "apex_apk"}:
-            strategy = self.config.apex_consolidation
-            if strategy == "combined":
+            if key_type == "apex_apk":
                 key_type = "apex_container"
-            elif strategy == "single":
-                key_type = "apex_container"
-                key_name = self.metadata.arrays["keys_apex"][0]
-            elif strategy == "dual":
-                if key_type in {"apex_container", "apex_apk"}:
-                    key_type = "apex_container"
-                key_name = self.metadata.arrays["keys_apex"][0]
-            elif strategy == "triple":
-                key_name = self.metadata.arrays["keys_apex"][0]
+            key_name = self.metadata.arrays["keys_apex"][0]
         elif key_type == "core" and key_name in _RELEASE_KEY_NAMES:
-            key_type = self.config.release_key_type
-            key_name = self.config.release_key_name
+            key_name = _TESTKEY_NAME
         elif key_type == "other" and key_name == "ota":
-            key_type = self.config.ota_key_type
-            key_name = self.config.ota_key_name
+            key_type = "avb"
+            key_name = "vbmeta"
         return key_type, key_name
 
     def key_id(self, key_type: str, key_name: str, device: str = "") -> str:
@@ -759,26 +645,12 @@ class Id2bKeymapper(_BaseKeymapper):
                     f"device {device!r} not found in all_devices "
                     "or extra_devices",
                 )
-            try:
-                offset = self.config.per_device_offsets[key_type]
-            except KeyError as error:
-                raise ValueError(
-                    f"no per-device offset for {key_type}",
-                ) from error
-            prefix = (
-                self.config.device_prefix_start
-                + self._indices["all_devices"][device]
-            )
+            prefix = _DEVICE_PREFIX_START + self._indices["all_devices"][device]
         else:
-            try:
-                prefix = self.config.key_type_to_prefix[key_type]
-            except KeyError as error:
-                raise ValueError(f"no shared prefix for {key_type}") from error
-            offset = 0
-        low_byte = offset + index
-        if low_byte > 0xFF:
+            prefix = _SHARED_KEY_PREFIXES[key_type]
+        if index > 0xFF:
             raise ValueError(f"key IDs overflow for key type {key_type}")
-        return f"0x{(prefix << 8) | low_byte:04x}"
+        return f"0x{(prefix << 8) | index:04x}"
 
     payload_signer_maximum_signature_size = 512
 
@@ -791,9 +663,9 @@ class Id2bKeymapper(_BaseKeymapper):
         """
         value = int(key_id, 16)
         return (
-            self.config.device_prefix_start << 8
+            _DEVICE_PREFIX_START << 8
             <= value
-            <= (self.config.device_prefix_end << 8 | 0xFF)
+            <= (_DEVICE_PREFIX_END << 8 | 0xFF)
         )
 
     def _validate_devices(self, devices: Sequence[str]) -> None:
