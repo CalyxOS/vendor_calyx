@@ -101,33 +101,6 @@ def test_mkkeys_refuses_a_directory_the_keymapper_does_not_use(
     assert created == []
 
 
-def test_mkkeys_names_the_keymapper_file_that_refuses_a_directory(
-    tmp_path: Path,
-) -> None:
-    keymapper_file = tmp_path / "keymapper.py"
-    keymapper_file.write_text(
-        "from signing.keymap import LegacyKeymapper\n"
-        "\n"
-        "def create_keymapper(environment, metadata, *, extra_devices):\n"
-        "    return LegacyKeymapper(metadata)\n",
-    )
-    work = tmp_path / "work"
-    work.mkdir()
-
-    result = run(
-        [SCRIPTS_DIR / "mkkeys.sh", "elsewhere/bramble", SUBJECT],
-        cwd=work,
-        env={"KEYMAPPER_FILE": str(keymapper_file)},
-        check=False,
-    )
-
-    assert result.returncode == 1
-    assert (
-        f"error: the keymapper from {keymapper_file} keeps the keys of "
-        "bramble in keys/bramble" in result.stderr
-    )
-
-
 @pytest.mark.parametrize("script", ("mkkeys", "mkcommonkeys"))
 def test_mkkeys_refuses_an_existing_directory(
     tmp_path: Path,
