@@ -195,13 +195,9 @@ def updatekeys_main(
         keymapper = _load_script_keymapper(environment, metadata)
         expected = Path(environment["KEY_DIR"]) / device
         if expected.resolve() != Path(key_path).resolve():
-            keymapper_name = (
-                f"the keymapper from {environment['KEYMAPPER_FILE']}"
-                if environment.get("KEYMAPPER_FILE")
-                else f"the {environment['KEYMAPPER']} keymapper"
-            )
             raise _error(
-                f"{keymapper_name} keeps the keys of {device} in "
+                f"the {environment['KEYMAPPER']} keymapper keeps the keys "
+                f"of {device} in "
                 f"{expected}, not {key_path}",
                 usage,
             )
