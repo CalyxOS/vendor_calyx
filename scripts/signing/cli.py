@@ -287,7 +287,7 @@ def _cmd_print_keymap(args: argparse.Namespace) -> int:
     """
     Print the keymap of the keymapper and devices the environment
     selects for generate_keymap.sh through KEYMAPPER (legacy by default),
-    KEYMAPPER_FILE, KEYMAP_FILE, EXTRA_DEVICES and the devices array of
+    KEYMAP_FILE, EXTRA_DEVICES and the devices array of
     DEVICES_FILE.
 
     Args:

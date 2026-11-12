@@ -91,27 +91,6 @@ def test_legacy_keymap_names_the_resolved_default_devices_file(
     )
 
 
-def test_generate_keymap_loads_a_python_keymapper_file(
-    tmp_path: Path,
-) -> None:
-    keymapper = tmp_path / "keymapper.py"
-    keymapper.write_text(
-        "from pathlib import Path\n"
-        "from signing.keymap import StaticKeymapper\n"
-        "\n"
-        "def create_keymapper(environment, metadata, *, extra_devices):\n"
-        f"    return StaticKeymapper.from_file(Path({str(ID2B_KEYMAP)!r}))\n",
-    )
-
-    result = generate_keymap(
-        tmp_path,
-        environment={"KEYMAPPER_FILE": str(keymapper)},
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == ID2B_KEYMAP.read_text()
-
-
 @pytest.mark.parametrize("keymapper", ("id2b", "legacy"))
 def test_generate_keymap_maps_extra_devices(
     tmp_path: Path,
