@@ -39,15 +39,11 @@ class Pkcs11Config:
 
     module: Path
     pin: str | None = field(default=None, repr=False)
-    discovery_pin: str | None = field(default=None, repr=False)
-    # Certificates are signed with this PIN, since pin may hold the SO PIN.
-    signing_pin: str | None = field(default=None, repr=False)
     token_label: str | None = None
     tool: str = "pkcs11-tool"
     openssl: str = "openssl"
     openssl_engine: Path | None = None
     certificate_days: int = DEFAULT_CERTIFICATE_DAYS
-    use_so_pin: bool = False
 
     def __post_init__(self) -> None:
         """
@@ -237,12 +233,7 @@ class Pkcs11Backend:
             raise ValueError(
                 "PKCS#11 OpenSSL engine is required for certificates",
             )
-        signing_pin = (
-            self.config.signing_pin
-            if self.config.signing_pin is not None
-            else self.config.pin
-        )
-        if signing_pin is None:
+        if self.config.pin is None:
             raise ValueError("PKCS#11 PIN is required for certificates")
         if not subject:
             raise ValueError("certificate subject must not be empty")
@@ -264,7 +255,7 @@ class Pkcs11Backend:
             openssl_config.write_text(self._openssl_config())
             openssl_config.chmod(0o600)
             environment = os.environ.copy()
-            environment["PKCS11_BACKEND_PIN"] = signing_pin
+            environment["PKCS11_BACKEND_PIN"] = self.config.pin
             environment["OPENSSL_CONF"] = str(openssl_config)
             subprocess.run(
                 [
@@ -388,7 +379,6 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
             object_type,
             "--id",
             object_id,
-            use_discovery_pin=True,
         ).stdout
         return self._listing_contains_id(output, object_id)
 
@@ -460,13 +450,9 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
                 return True
         return False
 
-    def _base_arguments(self, use_discovery_pin: bool = False) -> list[str]:
+    def _base_arguments(self) -> list[str]:
         """
         Build common module, token, and login arguments.
-
-        Args:
-            use_discovery_pin: Whether to use the object-lookup PIN instead
-                of the signing PIN, which may be a security-officer PIN.
 
         Returns:
             Arguments shared by object lookup, export, and signing commands.
@@ -474,31 +460,8 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
         arguments = ["--module", str(self.config.module)]
         if self.config.token_label is not None:
             arguments.extend(("--token-label", self.config.token_label))
-        pin = self.config.pin
-        if use_discovery_pin:
-            pin = self.config.discovery_pin
-            if pin is None and not self.config.use_so_pin:
-                pin = self.config.pin
-        if pin is not None:
-            if self.config.use_so_pin and not use_discovery_pin:
-                arguments.extend(
-                    (
-                        "--login-type",
-                        "so",
-                        "--so-pin",
-                        "env:PKCS11_BACKEND_PIN",
-                    ),
-                )
-            else:
-                separate_discovery_pin = (
-                    use_discovery_pin and self.config.discovery_pin is not None
-                )
-                variable = (
-                    "PKCS11_BACKEND_DISCOVERY_PIN"
-                    if separate_discovery_pin
-                    else "PKCS11_BACKEND_PIN"
-                )
-                arguments.extend(("--pin", f"env:{variable}"))
+        if self.config.pin is not None:
+            arguments.extend(("--pin", "env:PKCS11_BACKEND_PIN"))
         return arguments
 
     def _environment(self) -> dict[str, str]:
@@ -511,17 +474,12 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
         environment = os.environ.copy()
         if self.config.pin is not None:
             environment["PKCS11_BACKEND_PIN"] = self.config.pin
-        if self.config.discovery_pin is not None:
-            environment["PKCS11_BACKEND_DISCOVERY_PIN"] = (
-                self.config.discovery_pin
-            )
         return environment
 
     def run(
         self,
         *arguments: str,
         input_data: bytes | None = None,
-        use_discovery_pin: bool = False,
     ) -> subprocess.CompletedProcess[bytes]:
         """
         Execute ``pkcs11-tool`` with credentials supplied through the
@@ -530,8 +488,6 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
         Args:
             arguments: Operation-specific ``pkcs11-tool`` arguments.
             input_data: Optional bytes supplied to standard input.
-            use_discovery_pin: Whether to use the object-lookup PIN instead
-                of the signing PIN, which may be a security-officer PIN.
 
         Returns:
             The successful completed process.
@@ -544,7 +500,7 @@ PIN = ${{ENV::PKCS11_BACKEND_PIN}}
         return subprocess.run(
             [
                 self.config.tool,
-                *self._base_arguments(use_discovery_pin),
+                *self._base_arguments(),
                 *arguments,
             ],
             input=input_data,
