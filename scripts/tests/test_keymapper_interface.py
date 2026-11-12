@@ -17,7 +17,6 @@ from conftest import (
     shipped_metadata,
 )
 from signing.keymap import (
-    Id2bConfig,
     Id2bKeymapper,
     Keymapper,
     LegacyKeymapper,
@@ -98,33 +97,17 @@ def test_legacy_keymapper_overrides_a_preset_key_dir() -> None:
     assert environment["KEY_DIR"] == "keys/"
 
 
-@pytest.mark.parametrize(
-    ("config", "message"),
-    (
-        (Id2bConfig(avb_consolidation="some"), "invalid AVB consolidation"),
-        (Id2bConfig(apex_consolidation="some"), "invalid APEX consolidation"),
-        (Id2bConfig(device_prefix_end=0x20), "exceeds the configured"),
-        (
-            Id2bConfig(device_prefix_start=0x16),
-            "0x16-0xfe overlaps the prefix of key types repo",
-        ),
-        (
-            Id2bConfig(device_prefix_start=0x00),
-            "overlaps the prefix of key types apex_apk, apex_container, "
-            "apex_payload, app, avb, core, repo",
-        ),
-        (Id2bConfig(device_prefix_end=0x100), "0x100 does not fit one byte"),
-    ),
-    ids=("avb", "apex", "range", "overlap", "overlap-all", "byte"),
-)
-def test_id2b_keymapper_validates_the_config_it_is_given(
-    config: Id2bConfig,
-    message: str,
-) -> None:
+def test_id2b_keymapper_refuses_devices_beyond_the_last_prefix() -> None:
     metadata = shipped_metadata()
+    extra_devices = tuple(
+        f"extra{index}"
+        for index in range(0xFE - 0x20 + 1 - len(metadata.all_devices))
+    )
+    keymapper = Id2bKeymapper(metadata, extra_devices=extra_devices)
 
-    with pytest.raises(ValueError, match=message):
-        Id2bKeymapper(metadata, config=config)
+    assert keymapper.key_id("avb", "vbmeta", extra_devices[-1]) == "0xfe00"
+    with pytest.raises(ValueError, match="exceeds the two-byte ID range"):
+        Id2bKeymapper(metadata, extra_devices=(*extra_devices, "overflow"))
 
 
 ANSWERS = json.loads(
