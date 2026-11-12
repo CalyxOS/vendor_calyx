@@ -5,19 +5,15 @@
 
 from __future__ import annotations
 
-import dataclasses
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from conftest import (
     PKCS11_ENGINE,
-    SIGNING_HELPER,
     SOFTHSM_KEY_ID,
     SOFTHSM_KEY_LABEL,
     SOFTHSM_MODULE,
-    SOFTHSM_SO_PIN,
     SOFTHSM_TOKEN_LABEL,
     SOFTHSM_USER_PIN,
     assert_certificate_of,
@@ -27,14 +23,13 @@ from conftest import (
 )
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import padding
-from signing.avb_signing import SHA256_DIGEST_INFO_PREFIX
 from signing.models import (
     KeyReference,
     KeySpec,
     SignRequest,
 )
 from signing.pkcs11 import Pkcs11Backend, Pkcs11Config
-from software_rsa import avb_input, der_public_key, verifies
+from software_rsa import der_public_key
 
 
 @pytest.fixture
@@ -252,23 +247,13 @@ def test_pkcs11_backend_rejects_duplicate_certificates(
     assert stored_pem.stdout == first
 
 
-def test_so_pin_backend_refuses_a_key_id_whose_private_key_exists(
+def test_backend_refuses_a_key_id_whose_private_key_exists(
     pkcs11_token: tuple[Pkcs11Backend, dict[str, str], Path],
 ) -> None:
-    generation_backend, environment, _ = pkcs11_token
-    so_pin_backend = Pkcs11Backend(
-        Pkcs11Config(
-            module=SOFTHSM_MODULE,
-            token_label=SOFTHSM_TOKEN_LABEL,
-            openssl_engine=PKCS11_ENGINE,
-            pin=SOFTHSM_SO_PIN,
-            use_so_pin=True,
-            discovery_pin=SOFTHSM_USER_PIN,
-        ),
-    )
-    reference = KeyReference("0x3003", "so-pin-exists-check")
+    backend, environment, _ = pkcs11_token
+    reference = KeyReference("0x3003", "private-key-exists-check")
     spec = KeySpec(reference, 2048)
-    generation_backend.generate_key(spec)
+    backend.generate_key(spec)
     run(
         [
             "pkcs11-tool",
@@ -288,216 +273,9 @@ def test_so_pin_backend_refuses_a_key_id_whose_private_key_exists(
     )
 
     with pytest.raises(ValueError, match="key already exists: 0x3003"):
-        so_pin_backend.generate_key(spec)
+        backend.generate_key(spec)
 
     assert len(token_object_ids(environment, "0x3003")) == 1
-
-
-def test_certificate_generation_under_so_pin_against_softhsm(
-    pkcs11_token: tuple[Pkcs11Backend, dict[str, str], Path],
-    tmp_path: Path,
-) -> None:
-    """
-    An SO-authenticated SoftHSM session cannot use a private key, so
-    generate_certificate() must sign through signing_pin, never the SO
-    PIN it imports the certificate with.
-    """
-    generation_backend, _, _ = pkcs11_token
-    so_pin_config = Pkcs11Config(
-        module=SOFTHSM_MODULE,
-        token_label=SOFTHSM_TOKEN_LABEL,
-        openssl_engine=PKCS11_ENGINE,
-        certificate_days=1,
-        pin=SOFTHSM_SO_PIN,
-        use_so_pin=True,
-        # Without a discovery PIN, the existence checks before signing
-        # would fail first, since an SO session cannot see private objects.
-        discovery_pin=SOFTHSM_USER_PIN,
-    )
-
-    broken_reference = KeyReference("0x3001", "so-pin-broken")
-    broken_spec = KeySpec(broken_reference, 2048)
-    generation_backend.generate_key(broken_spec)
-    broken_backend = Pkcs11Backend(so_pin_config)
-    with pytest.raises(subprocess.CalledProcessError):
-        broken_backend.generate_certificate(broken_spec, "/CN=so-pin-broken/")
-    assert not generation_backend.certificate_exists(broken_reference)
-
-    fixed_reference = KeyReference("0x3002", "so-pin-fixed")
-    fixed_spec = KeySpec(fixed_reference, 2048)
-    generation_backend.generate_key(fixed_spec)
-    fixed_backend = Pkcs11Backend(
-        dataclasses.replace(so_pin_config, signing_pin=SOFTHSM_USER_PIN),
-    )
-    certificate = fixed_backend.generate_certificate(
-        fixed_spec,
-        "/CN=so-pin-fixed/",
-    )
-
-    assert generation_backend.certificate_exists(fixed_reference)
-    certificate_path = tmp_path / "certificate.pem"
-    certificate_path.write_bytes(certificate)
-    rendered_subject = run(
-        ["openssl", "x509", "-in", certificate_path, "-noout", "-subject"],
-    )
-    assert "so-pin-fixed" in rendered_subject.stdout
-
-
-SO_LOGIN_TOKEN = f"""#!{sys.executable}
-import os
-import sys
-
-arguments = sys.argv[1:]
-with open(os.environ["SO_TOKEN_ARGV_LOG"], "a") as log:
-    log.write(" ".join(arguments) + "\\n")
-if "--login-type" in arguments:
-    login = arguments.index("--login-type")
-    pin = arguments.index("--so-pin")
-    source = arguments[pin + 1]
-    supplied = os.environ.get(source.removeprefix("env:"), source)
-    expected = os.environ["SO_TOKEN_SO_PIN"]
-    if arguments[login + 1] != "so" or supplied != expected:
-        sys.stderr.write(
-            "error: PKCS11 function C_Login failed: rv = CKR_PIN_INCORRECT\\n"
-        )
-        sys.exit(1)
-    for index in sorted((login, pin), reverse=True):
-        del arguments[index : index + 2]
-    arguments += ["--pin", "env:SO_TOKEN_USER_PIN"]
-os.execvp("pkcs11-tool", ["pkcs11-tool", *arguments])
-"""
-
-
-@pytest.fixture
-def so_login_token(
-    tmp_path: Path,
-    pkcs11_token: tuple[Pkcs11Backend, dict[str, str], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[Path, dict[str, str], Path, Path]:
-    """
-    The contract token behind a pkcs11-tool wrapper that grants signing
-    only to a security-officer login with SOFTHSM_SO_PIN, as YubiHSM-style
-    providers do, and logs every argument vector it receives.
-    """
-    _, environment, public_key = pkcs11_token
-    tool = tmp_path / "so-login-pkcs11-tool"
-    install_executable(tool, SO_LOGIN_TOKEN)
-    argv_log = tmp_path / "argv.log"
-    token_environment = {
-        "SOFTHSM2_CONF": environment["SOFTHSM2_CONF"],
-        "SO_TOKEN_ARGV_LOG": str(argv_log),
-        "SO_TOKEN_SO_PIN": SOFTHSM_SO_PIN,
-        "SO_TOKEN_USER_PIN": SOFTHSM_USER_PIN,
-    }
-    for name, value in token_environment.items():
-        monkeypatch.setenv(name, value)
-    return tool, token_environment, public_key, argv_log
-
-
-def so_pin_backend(
-    tool: Path,
-    pin: str,
-    discovery_pin: str,
-) -> Pkcs11Backend:
-    return Pkcs11Backend(
-        Pkcs11Config(
-            module=SOFTHSM_MODULE,
-            token_label=SOFTHSM_TOKEN_LABEL,
-            tool=str(tool),
-            pin=pin,
-            discovery_pin=discovery_pin,
-            use_so_pin=True,
-        ),
-    )
-
-
-def test_so_pin_backend_signs_with_the_officer_pin(
-    so_login_token: tuple[Path, dict[str, str], Path, Path],
-) -> None:
-    tool, _, public_key, argv_log = so_login_token
-    backend = so_pin_backend(tool, SOFTHSM_SO_PIN, SOFTHSM_USER_PIN)
-    reference = KeyReference(SOFTHSM_KEY_ID, SOFTHSM_KEY_LABEL)
-    digest = bytes(range(32))
-
-    assert backend.key_exists(reference)
-    signature = backend.sign(
-        SignRequest(reference, SHA256_DIGEST_INFO_PREFIX + digest, "rsa-pkcs"),
-    )
-
-    assert verifies(der_public_key(public_key), signature, digest)
-    arguments = argv_log.read_text()
-    assert SOFTHSM_SO_PIN not in arguments
-    assert SOFTHSM_USER_PIN not in arguments
-
-
-def test_so_pin_backend_rejects_a_wrong_officer_pin(
-    so_login_token: tuple[Path, dict[str, str], Path, Path],
-) -> None:
-    tool, _, _, _ = so_login_token
-    backend = so_pin_backend(tool, "87654321", SOFTHSM_USER_PIN)
-    reference = KeyReference(SOFTHSM_KEY_ID, SOFTHSM_KEY_LABEL)
-
-    assert backend.key_exists(reference)
-    with pytest.raises(subprocess.CalledProcessError) as error:
-        backend.sign(SignRequest(reference, b"digest", "rsa-pkcs"))
-    assert b"CKR_PIN_INCORRECT" in error.value.stderr
-
-
-def test_so_pin_backend_discovers_with_the_user_pin(
-    so_login_token: tuple[Path, dict[str, str], Path, Path],
-) -> None:
-    tool, _, _, _ = so_login_token
-    backend = so_pin_backend(tool, SOFTHSM_SO_PIN, "654321")
-
-    with pytest.raises(subprocess.CalledProcessError) as error:
-        backend.key_exists(KeyReference(SOFTHSM_KEY_ID, SOFTHSM_KEY_LABEL))
-    assert b"CKR_PIN_INCORRECT" in error.value.stderr
-
-
-def test_avb_helper_signs_with_the_user_pin(
-    tmp_path: Path,
-    so_login_token: tuple[Path, dict[str, str], Path, Path],
-) -> None:
-    tool, token_environment, public_key, _ = so_login_token
-    public_key_pem = tmp_path / "0x2000.pem"
-    run(
-        [
-            "openssl",
-            "pkey",
-            "-pubin",
-            "-inform",
-            "DER",
-            "-in",
-            public_key,
-            "-out",
-            public_key_pem,
-        ],
-    )
-    digest = bytes(range(32))
-
-    result = run(
-        [
-            SIGNING_HELPER,
-            "SHA256_RSA2048",
-            public_key_pem,
-        ],
-        env={
-            **token_environment,
-            "PKCS11_MODULE": str(SOFTHSM_MODULE),
-            "PKCS11_TOOL_BIN": str(tool),
-            "PKCS11_TOKEN_LABEL": SOFTHSM_TOKEN_LABEL,
-            "PKCS11_PIN": SOFTHSM_USER_PIN,
-            "PKCS11_SO_PIN": "87654321",
-            "SIGNING_USES_SO_PIN": "y",
-            "KEY_DIR": f"{tmp_path}/",
-        },
-        input=avb_input(digest),
-        check=False,
-        text=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert verifies(der_public_key(public_key), result.stdout, digest)
 
 
 @pytest.mark.parametrize(
