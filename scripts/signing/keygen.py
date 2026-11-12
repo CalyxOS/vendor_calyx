@@ -325,6 +325,11 @@ class Pkcs11KeygenDriver(KeygenDriver):
         subject, resolve the token PINs and require PKCS11_MODULE.
         """
         environment = self.environment
+        if environment.get("MODIFICATION_USES_SO_PIN") == "y":
+            raise KeygenError(
+                "MODIFICATION_USES_SO_PIN=y is no longer supported. "
+                "Use PKCS11_PIN for key generation.",
+            )
         if not environment.get("RSA_KEY_SIZE"):
             environment["RSA_KEY_SIZE"] = "4096"
             print("RSA_KEY_SIZE not specified. Using 4096.", file=sys.stderr)
@@ -349,18 +354,10 @@ class Pkcs11KeygenDriver(KeygenDriver):
                 file=sys.stderr,
             )
         testing = (environment.get("PKCS11_TESTING") or "n") != "n"
-        if not environment.get("PKCS11_SO_PIN") and (
-            environment.get("MODIFICATION_USES_SO_PIN") == "y"
-            or environment.get("PKCS11_TESTING") == "y"
+        if (
+            not environment.get("PKCS11_SO_PIN")
+            and environment.get("PKCS11_TESTING") == "y"
         ):
-            if not testing:
-                print(
-                    "PKCS11_SO_PIN environment variable must be supplied for "
-                    "production!\nIf you are just testing, please supply "
-                    "PKCS11_TESTING=y.",
-                    file=sys.stderr,
-                )
-                raise KeygenError("no PKCS11_SO_PIN")
             environment["PKCS11_SO_PIN"] = "12345678"
             print(
                 "PKCS11_SO_PIN not specified. Using 12345678.",
@@ -418,37 +415,19 @@ class Pkcs11KeygenDriver(KeygenDriver):
             user_pin=environment["PKCS11_PIN"],
         )
 
-    def _backend(self, *, discovery: bool = False) -> Pkcs11Backend:
-        """
-        Build the PKCS#11 backend from the environment, for key discovery
-        or for modification.
-        """
+    def _backend(self) -> Pkcs11Backend:
+        """Build the PKCS#11 backend from the environment."""
         environment = self.environment
-        user_pin = environment.get("PKCS11_PIN") or None
-        pin = signing_pin = discovery_pin = None
-        use_so_pin = False
-        if discovery:
-            pin = user_pin
-        elif environment.get("MODIFICATION_USES_SO_PIN") == "y":
-            if environment.get("PKCS11_SO_PIN"):
-                use_so_pin = True
-                pin = environment["PKCS11_SO_PIN"]
-            signing_pin = discovery_pin = user_pin
-        else:
-            pin = user_pin
         engine = environment.get("PKCS11_OPENSSL_ENGINE_LIBRARY_PATH")
         return Pkcs11Backend(
             Pkcs11Config(
                 module=Path(environment["PKCS11_MODULE"]),
-                pin=pin,
-                discovery_pin=discovery_pin,
-                signing_pin=signing_pin,
+                pin=environment.get("PKCS11_PIN") or None,
                 token_label=environment.get("PKCS11_TOKEN_LABEL") or None,
                 tool=environment["PKCS11_TOOL_BIN"],
                 openssl=environment.get("OPENSSL_BIN", "openssl"),
                 openssl_engine=Path(engine) if engine else None,
                 certificate_days=int(environment["CERT_EXPIRY_DAYS"]),
-                use_so_pin=use_so_pin,
             ),
         )
 
@@ -456,12 +435,12 @@ class Pkcs11KeygenDriver(KeygenDriver):
         return KeyReference(key_id=key_id, label=label)
 
     def key_exists(self, mapped_value: str) -> bool:
-        return self._backend(discovery=True).key_exists(
+        return self._backend().key_exists(
             self._reference(mapped_value),
         )
 
     def cert_exists(self, mapped_value: str) -> bool:
-        return self._backend(discovery=True).certificate_exists(
+        return self._backend().certificate_exists(
             self._reference(mapped_value),
         )
 

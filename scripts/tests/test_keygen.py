@@ -83,6 +83,13 @@ def test_pkcs11_keygen_defaults_the_so_pin_only_for_pkcs11_testing_y(
     assert "PKCS11_SO_PIN" not in environment
 
 
+def test_pkcs11_keygen_refuses_so_pin_modification(tmp_path: Path) -> None:
+    environment = {"MODIFICATION_USES_SO_PIN": "y"}
+
+    with pytest.raises(KeygenError, match="no longer supported"):
+        Pkcs11KeygenDriver(environment, tmp_path).initialize_post_metadata()
+
+
 def test_keygen_honours_sign_assume_yes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
