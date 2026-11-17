@@ -1027,59 +1027,6 @@ def ensure_keys_are_available(
             after_key(key_id)
 
 
-def restore_all_keys(
-    config: YubiHsmConfig,
-    key_dir: Path,
-    log_file: Path,
-    *,
-    is_ondemand: Callable[[int], bool],
-    exportable_domain: str,
-    ondemand_domain: str,
-) -> None:
-    """
-    Bulk-restore every key backed up in a key directory.
-
-    A manual disaster-recovery tool. Restores one key at a time in
-    both domains and extracts the audit log after every key, so that a
-    long restore cannot fill the HSM's audit log. Stops at the first
-    key that fails.
-
-    Args:
-        config: Connector URL, authentication key, and password.
-        key_dir: Directory to restore keys from.
-        log_file: Audit log file to append entries to after each key.
-        is_ondemand: Whether a numeric object ID is an on-demand object.
-        exportable_domain: Domain(s) for restore-mode-only keys.
-        ondemand_domain: Domain(s) searched for on-demand objects.
-
-    Returns:
-        None.
-
-    Raises:
-        yubihsm.exceptions.YubiHsmError: If the SDK session or
-            operation fails.
-        RuntimeError: If a managed connector fails to restart after a
-            connector-level failure, if a key's wrapped backup is empty or
-            not a regular file, or if no eviction candidate can be found
-            while space is needed.
-    """
-    with audit_logged(config, log_file, "Function: restore_all_keys"):
-        for path in sorted(key_dir.glob("*-asymmetric-key.yhw")):
-            key_id = path.name.removesuffix("-asymmetric-key.yhw")
-            with audit_logged(
-                config,
-                log_file,
-                "Function: ensure_key_is_available",
-            ):
-                ensure_keys_are_available(
-                    config,
-                    key_dir,
-                    (key_id,),
-                    is_ondemand=is_ondemand,
-                    lookup_domains=f"{exportable_domain},{ondemand_domain}",
-                )
-
-
 def attest_key(config: YubiHsmConfig, key_id: str) -> bytes:
     """
     Return a certificate attesting a key's on-device origin, signed by
