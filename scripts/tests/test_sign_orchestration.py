@@ -513,6 +513,62 @@ def test_sign_orchestrate_finishes_its_cleanup_after_a_second_signal(
     assert cleaned.read_text() == "cleaned"
 
 
+@pytest.mark.parametrize("rollback", (False, True))
+def test_sign_orchestrate_skips_setup_for_an_archived_build(
+    sign_tree: Path,
+    rollback: bool,
+) -> None:
+    _write_target_files(sign_tree, "bramble", BUILD_NUMBER)
+    archived_build = str(int(BUILD_NUMBER) + int(rollback))
+    _archive_previous_build(sign_tree, "bramble", archived_build)
+    before = file_tree(sign_tree / "archive")
+
+    result = run_sign_orchestrate(
+        sign_tree,
+        environment={
+            "PKCS11_VENDOR": "yubihsm",
+            "NUM_SIGN_JOBS": None,
+            "NUM_INCREMENTAL_JOBS": None,
+            "AVB_ROLLBACK_INDEX_OVERRIDE": "1" if rollback else "",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "There is nothing left to sign." in result.stdout
+    assert "NUM_SIGN_JOBS" not in result.stdout
+    assert "YUBIHSM_AUTHKEY" not in result.stdout
+    assert "Ready?" not in result.stdout
+    assert file_tree(sign_tree / "archive") == before
+    assert list((sign_tree / "tmp").iterdir()) == []
+
+
+def test_sign_orchestrate_generates_incrementals_for_an_archived_build(
+    sign_tree: Path,
+) -> None:
+    _write_target_files(sign_tree, "bramble", BUILD_NUMBER)
+    _archive_previous_build(sign_tree, "bramble", BUILD_NUMBER)
+    _archive_previous_build(sign_tree, "bramble", OLD_BUILD_NUMBER)
+
+    result = run_sign_orchestrate(
+        sign_tree,
+        environment={
+            "SIGN_ASSUME_YES": "y",
+            "PREV_BUILD_NUMBER": OLD_BUILD_NUMBER,
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    current = sign_tree / "archive" / f"release-bramble-{BUILD_NUMBER}"
+    incremental = (
+        current / f"bramble-incremental-{OLD_BUILD_NUMBER}-{BUILD_NUMBER}.zip"
+    )
+    assert (
+        incremental.read_text()
+        == f"delta-bramble-{OLD_BUILD_NUMBER}-{BUILD_NUMBER}"
+    )
+    assert not (current / "output.bin").exists()
+
+
 def test_sign_orchestrate_exits_cleanly_with_nothing_to_sign(
     sign_tree: Path,
 ) -> None:

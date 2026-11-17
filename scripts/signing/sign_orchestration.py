@@ -241,7 +241,6 @@ class SignOrchestrator:
             "Verifying target file checksums",
             self._check_target_files_sha256sum,
         )
-        self.try_("Checking the audit log directory", self._setup_log_dir)
         self.try_(
             "Reading the devices file",
             self._gather_signable_devices_from_metadata,
@@ -253,13 +252,22 @@ class SignOrchestrator:
         )
         self._gather_device_builds_to_sign()
         self._find_prev_signed_device_builds()
+        ordered = tuple(
+            device
+            for device in self.metadata.all_devices
+            if device in self.state.device_to_next_build
+        )
+        plan = self._plan(ordered, ())
+        if not (
+            plan.sign_pairs_with_loaded_keys
+            or plan.incremental_triples_with_loaded_keys
+        ):
+            print("There is nothing left to sign.")
+            print("There are no incremental builds to generate.")
+            raise SignDone()
         self.try_(
             "Confirming the previous builds",
             self._maybe_ask_about_prev_signed_device_builds,
-        )
-        self.try_(
-            "Loading the vendor and the keymapper",
-            self._load_keymapper_and_maybe_pkcs11,
         )
         self.try_(
             "Confirming the already signed builds",
@@ -268,6 +276,15 @@ class SignOrchestrator:
         self.try_(
             "Confirming the missing target files",
             self._maybe_ask_about_missing_target_files,
+        )
+        self.try_(
+            "Asking for the execution variables",
+            self._prompt_execution_variables,
+        )
+        self.try_("Checking the audit log directory", self._setup_log_dir)
+        self.try_(
+            "Loading the vendor and the keymapper",
+            self._load_keymapper_and_maybe_pkcs11,
         )
         self.try_("Checking the free space", self.check_free_space)
         self.try_("Initializing", self.initialize)
@@ -436,20 +453,8 @@ class SignOrchestrator:
             self._ask_missing_variables()
         except RuntimeError as error:
             raise _reported_step_error(str(error)) from error
-        for name in ("NUM_SIGN_JOBS", "NUM_INCREMENTAL_JOBS"):
-            value = self.environment[name]
-            if not value.isdigit() or int(value) < 1:
-                raise _reported_step_error(
-                    f"{name} must be a positive number, not {value!r}",
-                )
 
     def _ask_missing_variables(self) -> None:
-        ask_variable(
-            "PKCS11_VENDOR",
-            self.environment,
-            default="",
-            needs_value=False,
-        )
         deduced = self._deduce_build_number()
         ask_variable(
             "BUILD_NUMBER",
@@ -480,18 +485,27 @@ class SignOrchestrator:
             )
             if not self.environment.get("PREV_BUILD_NUMBER"):
                 self.state.no_incremental = True
-        ask_variable(
-            "NUM_SIGN_JOBS",
-            self.environment,
-            default="3",
-            needs_value=True,
-        )
-        ask_variable(
-            "NUM_INCREMENTAL_JOBS",
-            self.environment,
-            default="3",
-            needs_value=True,
-        )
+
+    def _prompt_execution_variables(self) -> None:
+        try:
+            ask_variable(
+                "PKCS11_VENDOR",
+                self.environment,
+                default="",
+                needs_value=False,
+            )
+            for name in ("NUM_SIGN_JOBS", "NUM_INCREMENTAL_JOBS"):
+                value = ask_variable(
+                    name,
+                    self.environment,
+                    default="3",
+                )
+                if not value.isdigit() or int(value) < 1:
+                    raise _reported_step_error(
+                        f"{name} must be a positive number, not {value!r}",
+                    )
+        except RuntimeError as error:
+            raise _reported_step_error(str(error)) from error
 
     def _gather_device_builds_to_sign(self) -> None:
         build_numbers = parse_build_numbers(self.environment["BUILD_NUMBER"])
@@ -627,26 +641,6 @@ class SignOrchestrator:
                     "declined to continue past preexisting builds",
                 )
 
-        if not self.state.device_to_next_build:
-            print()
-            print("There is nothing left to sign.")
-            if not self.state.no_incremental:
-                if not confirm(
-                    "Continue anyway for incremental build generation?",
-                    assume_yes=self.assume_yes,
-                    default_yes=True,
-                ):
-                    raise SignStepError(
-                        "declined to continue with nothing to sign",
-                    )
-            else:
-                print(
-                    "There are also no incremental builds to generate, so "
-                    "there is nothing to do.",
-                )
-                print("Bye!")
-                raise SignDone()
-
     def _maybe_ask_about_missing_target_files(self) -> None:
         missing = sorted(
             set(self.state.signable_devices)
@@ -761,19 +755,7 @@ class SignOrchestrator:
                 ) from error
         else:
             with_loaded, without_loaded = tuple(ordered), ()
-        rollback = bool(self.environment.get("AVB_ROLLBACK_INDEX_OVERRIDE"))
-        plan = partition_by_key_availability(
-            with_loaded,
-            without_loaded,
-            device_to_next_build=self.state.device_to_next_build,
-            device_to_prev_build=(
-                {}
-                if self.state.no_incremental
-                else self.state.device_to_prev_build
-            ),
-            device_to_preexisting_build=self.state.device_to_preexisting_build,
-            avb_rollback_index_override=rollback,
-        )
+        plan = self._plan(with_loaded, without_loaded)
         work = [
             *(pair.device for pair in plan.sign_pairs_without_loaded_keys),
             *(
@@ -785,6 +767,26 @@ class SignOrchestrator:
             device for device in without_loaded if device in work
         )
         return plan
+
+    def _plan(
+        self,
+        with_loaded: Sequence[str],
+        without_loaded: Sequence[str],
+    ) -> SigningPlan:
+        return partition_by_key_availability(
+            with_loaded,
+            without_loaded,
+            device_to_next_build=self.state.device_to_next_build,
+            device_to_prev_build=(
+                {}
+                if self.state.no_incremental
+                else self.state.device_to_prev_build
+            ),
+            device_to_preexisting_build=self.state.device_to_preexisting_build,
+            avb_rollback_index_override=bool(
+                self.environment.get("AVB_ROLLBACK_INDEX_OVERRIDE"),
+            ),
+        )
 
     def _steps(
         self,
