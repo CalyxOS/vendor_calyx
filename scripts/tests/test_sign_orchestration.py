@@ -549,6 +549,20 @@ def test_sign_orchestrate_aborts_on_insufficient_free_space(
     assert file_tree(sign_tree / "archive") == {}
 
 
+def test_sign_orchestrate_accepts_enter_for_final_confirmation(
+    sign_tree: Path,
+) -> None:
+    _write_target_files(sign_tree, "bramble", BUILD_NUMBER)
+
+    result = run_sign_orchestrate(sign_tree, answers="\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "Ready? (Y/n)" in result.stdout
+    assert (
+        sign_tree / "archive" / f"release-bramble-{BUILD_NUMBER}" / "output.bin"
+    ).read_text() == f"signed-bramble-{BUILD_NUMBER}"
+
+
 def test_sign_orchestrate_aborts_when_final_confirmation_declined(
     sign_tree: Path,
 ) -> None:

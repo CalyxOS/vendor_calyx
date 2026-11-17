@@ -22,6 +22,7 @@ from signing.confirmation import ask_variable, confirm
         ([EOFError], False, 0),
         (["maybe", "sure", "y"], True, 2),
         (["yes", "no", "n"], False, 2),
+        (["", "y"], True, 1),
     ),
 )
 def test_confirm_takes_only_y_or_n(
@@ -42,6 +43,22 @@ def test_confirm_takes_only_y_or_n(
     monkeypatch.setattr("builtins.input", answer)
     assert confirm("Continue?") is expected
     assert capsys.readouterr().err.count("Please enter Y or N.") == reprompts
+
+
+@pytest.mark.parametrize("answer", ("", " \t", None))
+def test_confirm_defaults_to_yes_but_declines_closed_input(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str | None,
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO("" if answer is None else answer + "\n"),
+    )
+
+    assert confirm("Continue?", default_yes=True) is (answer is not None)
+    assert "Continue? (Y/n)" in capsys.readouterr().out
 
 
 def test_confirm_assume_yes_skips_prompting(
