@@ -23,7 +23,6 @@ _SCRIPT_COMMANDS = (
     "release-orchestrate",
     "generate-delta",
     "keygen",
-    "yubihsm-provision",
     "mkkey",
     "updatekeys",
     "updatecommonkeys",
@@ -185,21 +184,6 @@ def _cmd_keygen(args: argparse.Namespace) -> int:
     return keygen_main(os.environ, args.arguments)
 
 
-def _cmd_yubihsm_provision(args: argparse.Namespace) -> int:
-    """
-    Run the YubiHSM provisioning wizard.
-
-    Args:
-        args: Parsed namespace containing the wizard's arguments.
-
-    Returns:
-        The wizard's exit status.
-    """
-    from .yubihsm_provision import provision_main
-
-    return provision_main(os.environ, args.arguments)
-
-
 def _cmd_mkkey(args: argparse.Namespace) -> int:
     """
     Generate one key for mkkey.sh.
@@ -343,7 +327,6 @@ _HANDLERS: dict[str, _CommandHandler] = {
     "release-orchestrate": _cmd_release_orchestrate,
     "generate-delta": _cmd_generate_delta,
     "keygen": _cmd_keygen,
-    "yubihsm-provision": _cmd_yubihsm_provision,
     "mkkey": _cmd_mkkey,
     "updatekeys": _cmd_updatekeys,
     "updatecommonkeys": _cmd_updatecommonkeys,
