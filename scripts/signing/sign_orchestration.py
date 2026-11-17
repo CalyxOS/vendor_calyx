@@ -200,6 +200,7 @@ class SignOrchestrator:
                 if not confirm(
                     f"{description} failed (code {error.code}). Try again?",
                     assume_yes=False,
+                    default_yes=True,
                 ):
                     print(
                         f"{description} failed (code {error.code}). "
@@ -518,6 +519,7 @@ class SignOrchestrator:
             if not confirm(
                 "WARNING: Create archive/ and continue without incrementals?",
                 assume_yes=self.assume_yes,
+                default_yes=True,
             ):
                 raise SignStepError("declined to create archive/")
             self.state.no_incremental = True
@@ -544,6 +546,7 @@ class SignOrchestrator:
             if not confirm(
                 "WARNING: Proceed without generating any incremental builds?",
                 assume_yes=self.assume_yes,
+                default_yes=True,
             ):
                 raise SignStepError("declined to proceed without incrementals")
             self.state.no_incremental = True
@@ -566,6 +569,7 @@ class SignOrchestrator:
                 "WARNING: Continue without incremental builds for these "
                 "devices?",
                 assume_yes=self.assume_yes,
+                default_yes=True,
             ):
                 raise SignStepError(
                     "declined to continue without incrementals for "
@@ -614,7 +618,11 @@ class SignOrchestrator:
                 "archive/ first.)",
             )
             print()
-            if not confirm("Continue?", assume_yes=self.assume_yes):
+            if not confirm(
+                "Continue?",
+                assume_yes=self.assume_yes,
+                default_yes=True,
+            ):
                 raise SignStepError(
                     "declined to continue past preexisting builds",
                 )
@@ -626,6 +634,7 @@ class SignOrchestrator:
                 if not confirm(
                     "Continue anyway for incremental build generation?",
                     assume_yes=self.assume_yes,
+                    default_yes=True,
                 ):
                     raise SignStepError(
                         "declined to continue with nothing to sign",
@@ -657,7 +666,11 @@ class SignOrchestrator:
             )
             print(f"  {' '.join(missing)}")
             print()
-            if not confirm("Continue?", assume_yes=self.assume_yes):
+            if not confirm(
+                "Continue?",
+                assume_yes=self.assume_yes,
+                default_yes=True,
+            ):
                 raise SignStepError(
                     "declined to continue past missing target files",
                 )
@@ -839,7 +852,7 @@ class SignOrchestrator:
         print()
         if self.dry_run:
             raise SignDone()
-        if not confirm("Ready?", assume_yes=self.assume_yes):
+        if not confirm("Ready?", assume_yes=self.assume_yes, default_yes=True):
             raise SignStepError("declined final confirmation")
 
     def _upload_logs(self) -> None:

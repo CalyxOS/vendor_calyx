@@ -13,29 +13,35 @@ import sys
 from collections.abc import MutableMapping
 
 
-def confirm(question: str, *, assume_yes: bool = False) -> bool:
+def confirm(
+    question: str,
+    *,
+    assume_yes: bool = False,
+    default_yes: bool = False,
+) -> bool:
     """
-    Ask a yes/no question until the answer, without leading and trailing
-    blanks, is Y/y or N/n, reprompting with "Please enter Y or N." on
-    stderr after any other.
+    Ask a yes/no question and strip surrounding blanks from the answer.
+    Accept Y or N in either case and repeat the prompt after other answers.
 
     Args:
         question: The question to ask, without a trailing "(Y/N)".
         assume_yes: Auto-answer yes without prompting, printing the same
             "[auto-answered by SIGN_ASSUME_YES=y]" marker.
+        default_yes: Accept an empty answer as yes and show "(Y/n)".
 
     Returns:
         Whether the answer was yes.
     """
+    choices = "(Y/n)" if default_yes else "(Y/N)"
     if assume_yes:
-        print(f"{question} (Y/N) Y  [auto-answered by SIGN_ASSUME_YES=y]")
+        print(f"{question} {choices} Y  [auto-answered by SIGN_ASSUME_YES=y]")
         return True
     while True:
         try:
-            response = input(f"{question} (Y/N) ").strip(" \t")
+            response = input(f"{question} {choices} ").strip(" \t")
         except EOFError:
             return False
-        if response in ("Y", "y"):
+        if response in ("Y", "y") or (default_yes and not response):
             return True
         if response in ("N", "n"):
             return False
