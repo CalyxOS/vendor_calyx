@@ -61,6 +61,7 @@ prompt_missing_variables() {
 main() {
   trap sign_cleanup EXIT
   try find_target_files || return $?
+  try check_target_files_sha256sum || return $?
   try find_prev_signed_device_builds || return $?
   try source_includes || return $?
   try setup_log_dir || return $?
@@ -429,6 +430,50 @@ find_target_files() {
   mapfile -d "" -t target_files < \
     <(find -maxdepth 1 -type f -regextype posix-extended \
         -regex '\./calyx_.+-target_files-[0-9]+\.zip' -printf '%f\0' | sort -z -n)
+}
+
+check_target_files_sha256sum() {
+  local -a missing_checksums=()
+  local -a mismatched_files=()
+  local file sumfile expected actual
+  for file in "${target_files[@]}"; do
+    sumfile="$file.sha256sum"
+    if [ ! -f "$sumfile" ]; then
+      missing_checksums+=("$sumfile")
+      continue
+    fi
+    expected=
+    read -r expected _ < "$sumfile" || true
+    if [ -z "$expected" ]; then
+      missing_checksums+=("$sumfile")
+      continue
+    fi
+    actual=$(sha256sum "$file" | cut -d' ' -f1) || {
+      mismatched_files+=("$file")
+      continue
+    }
+    if [ "$actual" != "$expected" ]; then
+      mismatched_files+=("$file")
+    fi
+  done
+  local failed=
+  if [ "${#missing_checksums[@]}" -gt 0 ]; then
+    failed=y
+    echo >&2
+    echo "ERROR: The following target files are missing a valid .sha256sum:" >&2
+    printf "  %s\n" "${missing_checksums[@]}" >&2
+  fi
+  if [ "${#mismatched_files[@]}" -gt 0 ]; then
+    failed=y
+    echo >&2
+    echo "ERROR: The following target files do not match their .sha256sum:" >&2
+    printf "  %s\n" "${mismatched_files[@]}" >&2
+  fi
+  if [ -n "$failed" ]; then
+    echo >&2
+    echo "Refusing to sign target files that failed verification." >&2
+    return 1
+  fi
 }
 
 find_prev_signed_device_builds() {
