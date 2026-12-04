@@ -250,36 +250,6 @@ def test_sign_orchestrate_skips_symlinked_target_files(sign_tree: Path) -> None:
     ]
 
 
-def test_sign_orchestrate_dry_run_stops_after_the_plan(
-    sign_tree: Path,
-) -> None:
-    _write_target_files(sign_tree, "bramble", BUILD_NUMBER)
-    _archive_previous_build(sign_tree, "bramble", OLD_BUILD_NUMBER)
-
-    result = run_sign_orchestrate(
-        sign_tree,
-        environment={
-            "SIGN_ASSUME_YES": "y",
-            "PREV_BUILD_NUMBER": OLD_BUILD_NUMBER,
-            "DRY_RUN": "y",
-        },
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.endswith(
-        "Here's the plan:\n"
-        f"Would sign release for: bramble,{BUILD_NUMBER},{BUILD_NUMBER}\n"
-        "Would generate incremental updates for: "
-        f"bramble,{OLD_BUILD_NUMBER},{BUILD_NUMBER}\n"
-        "\n",
-    )
-    assert "sign_builds" not in result.stderr
-    assert "upload_logs" not in result.stderr
-    assert not (
-        sign_tree / "archive" / f"release-bramble-{BUILD_NUMBER}"
-    ).exists()
-
-
 def test_sign_orchestrate_finds_no_prior_build_for_a_word_that_is_none(
     sign_tree: Path,
 ) -> None:
@@ -291,7 +261,6 @@ def test_sign_orchestrate_finds_no_prior_build_for_a_word_that_is_none(
         environment={
             "SIGN_ASSUME_YES": "y",
             "PREV_BUILD_NUMBER": f"{OLD_BUILD_NUMBER},",
-            "DRY_RUN": "y",
         },
     )
 

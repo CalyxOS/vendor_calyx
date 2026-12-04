@@ -100,7 +100,7 @@ def _reported_step_error(message: str) -> SignStepError:
 class SignDone(Exception):
     """
     Raised to end the run early with exit status 0, when there is nothing
-    left to do or a dry run has shown its plan.
+    left to do.
     """
 
 
@@ -852,21 +852,16 @@ class SignOrchestrator:
         print("Here's the plan:")
         self._render_plan(plan)
         print()
-        if self.dry_run:
-            raise SignDone()
         if not confirm("Ready?", assume_yes=self.assume_yes, default_yes=True):
             raise SignStepError("declined final confirmation")
 
     def _upload_logs(self) -> None:
         """
-        Upload new audit logs with the log repository's upload.py, unless
-        DRY_RUN=y.
+        Upload new audit logs with the log repository's upload.py.
 
         Raises:
             SignStepError: If the upload fails.
         """
-        if self.dry_run:
-            return
         if self.environment.get("SKIP_LOG_UPLOAD") == "true":
             return
         if not self.environment.get("PKCS11_VENDOR"):
@@ -909,10 +904,6 @@ class SignOrchestrator:
             self._ensure_all_keys_available_for_devices,
         )
         self._upload_logs_retry_best_effort()
-
-    @property
-    def dry_run(self) -> bool:
-        return self.environment.get("DRY_RUN") == "y"
 
     def _sign_builds(self, pairs: Sequence[SignPair]) -> None:
         code = _run_sign_builds(

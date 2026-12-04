@@ -360,6 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     args.arguments = script_argv
     try:
+        if os.environ.get("DRY_RUN") == "y":
+            raise ValueError("DRY_RUN=y is not supported.")
+
         return _HANDLERS[args.command](args)
     except (KeyError, OSError, RuntimeError, ValueError) as error:
         message = (

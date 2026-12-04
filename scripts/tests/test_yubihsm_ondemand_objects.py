@@ -411,31 +411,3 @@ def test_limit_ondemand_objects_raises_if_still_low_after_sweep(
         limit_ondemand_objects(yubihsm_config(yubihsm), tmp_path, "3")
 
     assert device.key_objects() == set()
-
-
-def test_limit_ondemand_objects_dry_run_prints_deletes_without_deleting(
-    yubihsm: Connector,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    device = plug_yubihsm(yubihsm, free_records=1 + 1)
-    device.put_asymmetric_key(0x2000, domains=0b100)
-    back_up_yubihsm_key(device, tmp_path, 0x2000)
-    deletes: list[str] = []
-
-    with pytest.raises(RuntimeError, match="Failed to make enough space"):
-        limit_ondemand_objects(
-            yubihsm_config(yubihsm),
-            tmp_path,
-            "3",
-            deletes.append,
-            dry_run=True,
-        )
-
-    assert device.key_objects() == {(0x2000, OBJECT.ASYMMETRIC_KEY)}
-    assert _deleted(device) == []
-    assert deletes == []
-    assert (
-        "Operation: delete-object --object-id 0x2000 "
-        "--object-type asymmetric-key\n"
-    ) in capsys.readouterr().err

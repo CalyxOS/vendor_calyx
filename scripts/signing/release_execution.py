@@ -90,21 +90,6 @@ def defer_signals(*, interrupt: bool = False) -> Generator[None, None, None]:
             signal.raise_signal(received[0])
 
 
-def render_release_tool(argv: Sequence[str]) -> str:
-    """
-    Render one release-tool invocation as a shell command line, each
-    argument quoted for a POSIX shell.
-
-    Args:
-        argv: Complete executable and argument vector to render.
-
-    Returns:
-        The quoted, space-joined command line followed by a blank line,
-        with no leading "Running:" text.
-    """
-    return shlex.join(argv) + "\n\n"
-
-
 def run_release_tool(argv: Sequence[str]) -> int:
     """
     Print one release-tool invocation to stderr and run it.
