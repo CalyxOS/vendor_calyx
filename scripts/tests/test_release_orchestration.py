@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 from conftest import (
     BUILD_NUMBER,
-    DRY_RUN_FIXTURES,
     ID2B_KEYMAP,
     PKCS11_ENVIRONMENT,
     SCRIPTS_DIR,
@@ -27,7 +26,6 @@ from conftest import (
     install_executable,
     make_release_tree,
     metadata_with_placeholders,
-    normalize_dry_run,
     run,
     run_release,
     sha256,
@@ -72,7 +70,6 @@ def test_release_announces_each_step_before_running_it(
             "BUILD_NUMBER": BUILD_NUMBER,
             "KEYMAPPER": "id2b",
             "OTA_ONLY": "y",
-            "DRY_RUN": "y",
         },
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -102,7 +99,6 @@ def test_release_runs_the_release_tools(release_tree: Path) -> None:
         release_tree,
         "bramble",
         environment={"OTA_ONLY": "", "ANDROID_BUILD_TOP": ""},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -141,7 +137,6 @@ def test_release_skip_signing_copies_the_target_files(
             "ANDROID_BUILD_TOP": "",
             "SKIP_SIGNING": "y",
         },
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -159,27 +154,6 @@ def test_release_skip_signing_copies_the_target_files(
     ]
 
 
-def test_release_skip_signing_dry_run_leaves_the_target_files_alone(
-    release_tree: Path,
-) -> None:
-    write_target_files_zip(
-        release_tree / f"calyx_bramble-target_files-{BUILD_NUMBER}.zip",
-    )
-    out = release_tree / f"out/release-bramble-{BUILD_NUMBER}"
-    out.mkdir(parents=True)
-    signed = out / f"bramble-target_files-{BUILD_NUMBER}.zip"
-    signed.write_bytes(b"signed earlier")
-
-    result = run_release(
-        release_tree,
-        "bramble",
-        environment={"OTA_ONLY": "", "SKIP_SIGNING": "y"},
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert signed.read_bytes() == b"signed earlier"
-
-
 def test_release_skip_signing_honors_ota_only(release_tree: Path) -> None:
     write_target_files_zip(
         release_tree / f"calyx_bramble-target_files-{BUILD_NUMBER}.zip",
@@ -189,7 +163,6 @@ def test_release_skip_signing_honors_ota_only(release_tree: Path) -> None:
         release_tree,
         "bramble",
         environment={"SKIP_SIGNING": "y"},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -227,7 +200,6 @@ def test_release_finds_in_tree_tools_and_target_files(
             "OTA_ONLY": "",
             "ANDROID_BUILD_TOP": str(release_tree) if from_top else "",
         },
-        dry_run=False,
         target_files_arg=None,
     )
 
@@ -268,7 +240,6 @@ def test_release_honors_keep_target_files(
         release_tree,
         "bramble",
         environment={"KEEP_TARGET_FILES": keep, "OTA_ONLY": "y"},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -340,7 +311,6 @@ def test_release_sets_the_device_family_for_the_factory_image_script(
             "OTA_ONLY": "",
             "ANDROID_BUILD_TOP": "",
         },
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -371,7 +341,6 @@ def test_release_runs_the_factory_image_script_without_zip_bomb_detection(
         release_tree,
         "bramble",
         environment={"OTA_ONLY": "", "ANDROID_BUILD_TOP": ""},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -414,7 +383,6 @@ def test_release_passes_the_avb_custom_key_to_the_factory_image_script(
         release_tree,
         "bramble",
         environment={**environment, "OTA_ONLY": "", "ANDROID_BUILD_TOP": ""},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -457,7 +425,6 @@ def test_release_refuses_a_missing_avb_custom_key(
             "ANDROID_BUILD_TOP": "",
             **environment,
         },
-        dry_run=False,
     )
 
     if refused:
@@ -485,7 +452,6 @@ def test_release_records_its_output_in_exec_log_path(
         release_tree,
         "bramble",
         environment={"EXEC_LOG_PATH": str(exec_log)},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -510,7 +476,6 @@ def test_release_fails_with_the_factory_image_script_status(
         release_tree,
         "bramble",
         environment={"OTA_ONLY": "", "ANDROID_BUILD_TOP": ""},
-        dry_run=False,
     )
 
     assert result.returncode == 7, result.stderr
@@ -549,7 +514,6 @@ def test_release_normalizes_key_dir_for_child_processes(
             "KEEP_TARGET_FILES": "y",
             "OTA_ONLY": "y",
         },
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -568,7 +532,6 @@ def test_release_rejects_unrecognized_device_by_default(
     result = run_release(
         release_tree,
         device,
-        dry_run=False,
         environment={"KEYMAPPER": "legacy"},
     )
 
@@ -676,7 +639,6 @@ def test_release_allows_extra_device_via_environment(
             "OTA_ONLY": "",
             "ANDROID_BUILD_TOP": "",
         },
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -769,7 +731,6 @@ def test_release_stops_when_target_files_signing_fails(
         release_tree,
         "bramble",
         environment={"OTA_ONLY": ""},
-        dry_run=False,
     )
 
     assert result.returncode != 0
@@ -794,7 +755,6 @@ def test_release_supports_otatest(release_tree: Path) -> None:
             "OTATEST": otatest,
             "ANDROID_BUILD_TOP": "",
         },
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -825,51 +785,6 @@ def test_release_rejects_rollback_override_on_unsupported_device(
     assert "/bin/sign_target_files_apks" not in result.stderr
 
 
-RELEASE_DRY_RUNS: dict[str, tuple[str, dict[str, str], str]] = {
-    "plaintext": ("bramble", {}, "release.stdout"),
-    "pkcs11": ("bramble", PKCS11_ENVIRONMENT, "release.stdout"),
-    "rollback-override": (
-        "devon",
-        {"AVB_ROLLBACK_INDEX_OVERRIDE": "42"},
-        "release-rollback-override.stdout",
-    ),
-    "empty-key-suffix": ("bramble", {"KEY_SUFFIX": ""}, "release.stdout"),
-    "key-suffix": ("bramble", {"KEY_SUFFIX": ".key"}, "release.stdout"),
-    "legacy-key-suffix": (
-        "bramble",
-        {"KEYMAPPER": "legacy", "KEY_SUFFIX": ".key"},
-        "release.stdout",
-    ),
-    "text-build-number": (
-        "bramble",
-        {"BUILD_NUMBER": "eng.user"},
-        "release.stdout",
-    ),
-}
-
-
-@pytest.mark.parametrize("name", RELEASE_DRY_RUNS)
-def test_release_dry_run_renders_the_expected_commands(
-    release_tree: Path,
-    name: str,
-) -> None:
-    """
-    DRY_RUN output is the operator's preview of what a live run executes,
-    so every rendered command is compared in full, argument order
-    included.
-    """
-    device, environment, stdout = RELEASE_DRY_RUNS[name]
-
-    result = run_release(release_tree, device, environment=environment)
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == (DRY_RUN_FIXTURES / stdout).read_text()
-    assert (
-        normalize_dry_run(result.stderr, release_tree)
-        == (DRY_RUN_FIXTURES / f"release-{name}.stderr").read_text()
-    )
-
-
 @pytest.mark.parametrize("fails", (False, True), ids=("success", "failure"))
 def test_release_removes_its_temporaries(
     release_tree: Path,
@@ -888,7 +803,6 @@ def test_release_removes_its_temporaries(
         release_tree,
         "bramble",
         environment=PKCS11_ENVIRONMENT,
-        dry_run=False,
     )
 
     assert (result.returncode != 0) == fails, result.stderr
@@ -1030,7 +944,7 @@ def test_release_requires_yubihsm_credentials(release_tree: Path) -> None:
     )
 
 
-def test_release_dry_run_stops_without_a_release_tool(
+def test_release_stops_without_a_release_tool(
     release_tree: Path,
 ) -> None:
     (release_tree / "bin" / "sign_target_files_apks").unlink()
@@ -1045,10 +959,8 @@ def test_release_dry_run_stops_without_a_release_tool(
     assert "ota_from_target_files" not in result.stderr
 
 
-@pytest.mark.parametrize("dry_run", (True, False), ids=("dry-run", "release"))
 def test_release_stops_before_signing_without_the_factory_variables(
     release_tree: Path,
-    dry_run: bool,
 ) -> None:
     (release_tree / "device/common/clear-factory-images-variables.sh").unlink()
     write_target_files_zip(
@@ -1059,7 +971,6 @@ def test_release_stops_before_signing_without_the_factory_variables(
         release_tree,
         "bramble",
         environment={"OTA_ONLY": "", "ANDROID_BUILD_TOP": ""},
-        dry_run=dry_run,
     )
 
     assert result.returncode == 1
@@ -1076,7 +987,7 @@ def test_ota_only_release_needs_no_factory_variables(
         release_tree / f"calyx_bramble-target_files-{BUILD_NUMBER}.zip",
     )
 
-    result = run_release(release_tree, "bramble", dry_run=False)
+    result = run_release(release_tree, "bramble")
 
     assert result.returncode == 0, result.stderr
     out = release_tree / f"out/release-bramble-{BUILD_NUMBER}"
@@ -1329,12 +1240,12 @@ def test_release_with_an_id2b_keymap_file_runs_the_id2b_commands(
     )
 
     assert result.returncode == 0, result.stderr
-    id2b = (DRY_RUN_FIXTURES / "release-plaintext.stderr").read_text()
-    assert [
-        line
-        for line in normalize_dry_run(result.stderr, release_tree).splitlines()
-        if "/bin/" in line
-    ] == [line for line in id2b.splitlines() if "/bin/" in line]
+    command = _command_line(result.stderr, "sign_target_files_apks")
+    assert "--avb_vbmeta_key keys/0x2000.pem" in command
+    assert "--package_key keys/0x2000" in _command_line(
+        result.stderr,
+        "ota_from_target_files",
+    )
 
 
 def _signing_arguments(stderr: str) -> list[str]:
@@ -1398,7 +1309,6 @@ def test_release_goes_on_without_an_unwritable_exec_log(
         release_tree,
         "bramble",
         environment={"EXEC_LOG_PATH": str(exec_log)},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -1477,15 +1387,6 @@ def test_a_plaintext_release_loads_no_cryptography_package() -> None:
     assert result.stdout == "[]\n"
 
 
-def test_release_dry_run_writes_no_files(release_tree: Path) -> None:
-    before = file_tree(release_tree)
-
-    result = run_release(release_tree, "bramble", environment={"OTA_ONLY": ""})
-
-    assert result.returncode == 0, result.stderr
-    assert file_tree(release_tree) == before
-
-
 def test_release_signs_plain_keys_without_its_tmpdir(
     release_tree: Path,
 ) -> None:
@@ -1497,7 +1398,6 @@ def test_release_signs_plain_keys_without_its_tmpdir(
         release_tree,
         "bramble",
         environment={"TMPDIR": str(release_tree / "missing")},
-        dry_run=False,
     )
 
     assert result.returncode == 0, result.stderr

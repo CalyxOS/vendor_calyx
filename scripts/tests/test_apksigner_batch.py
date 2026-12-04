@@ -35,8 +35,24 @@ from signing.apksigner_batch import (
     run_in_batch,
 )
 from signing.signing_server import SigningServer
+from yubihsm_emulator import Connector
 
 pytestmark = pytest.mark.usefixtures("small_metadata")
+
+
+@pytest.fixture
+def audit_environment(
+    tmp_path: Path,
+    yubihsm: Connector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in {
+        "YUBIHSM_CONNECTOR": yubihsm.url,
+        "YUBIHSM_AUTHKEY": "0x0001",
+        "YUBIHSM_PASSWORD": "password",
+        "AUDIT_LOG_PATH": str(tmp_path / "audit.log"),
+    }.items():
+        monkeypatch.setenv(name, value)
 
 
 FAKE_JAVA = f"""#!{sys.executable}
@@ -314,7 +330,6 @@ def _run_interceptor(
         cwd=tmp_path,
         env={
             "SIGNING_COMMAND": "java",
-            "DRY_RUN": "y",
             "SIGNING_SERVER_SOCKET": str(socket_path),
             **(environment or {}),
         },
@@ -322,6 +337,7 @@ def _run_interceptor(
     )
 
 
+@pytest.mark.usefixtures("audit_environment")
 def test_interceptor_runs_directly_after_a_failed_batch_command(
     tmp_path: Path,
     fake_java: Path,
@@ -335,6 +351,7 @@ def test_interceptor_runs_directly_after_a_failed_batch_command(
     assert "direct sign --fail" in fake_java.read_text().splitlines()
 
 
+@pytest.mark.usefixtures("audit_environment")
 def test_interceptor_serves_a_cached_result_without_the_batch_server(
     tmp_path: Path,
     fake_java: Path,
@@ -374,6 +391,7 @@ def test_interceptor_serves_a_cached_result_without_the_batch_server(
     ]
 
 
+@pytest.mark.usefixtures("audit_environment")
 def test_interceptor_runs_directly_when_batch_is_unavailable(
     tmp_path: Path,
     fake_java: Path,
@@ -455,7 +473,6 @@ def _release(
             "YUBIHSM_PASSWORD": "test-only",
             **environment,
         },
-        dry_run=False,
     )
     recorded = json.loads(record.read_text()) if record.exists() else None
     return result, recorded
@@ -513,25 +530,6 @@ def test_release_without_the_yubihsm_interceptor_has_no_server(
     assert recorded is not None
     assert recorded["socket"] is None
     assert "--apksigner_kms_type external" in " ".join(recorded["argv"])
-
-
-def test_release_dry_run_has_no_server(
-    tmp_path: Path,
-    short_tmpdir: Path,
-    fake_java: Path,
-) -> None:
-    result, recorded = _release(
-        tmp_path,
-        short_tmpdir,
-        {"SIGNING_COMMAND_INTERCEPTOR": INTERCEPTOR_SETTING, "DRY_RUN": "y"},
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert recorded is None
-    assert "sign_target_files_apks" in result.stderr
-    assert "--apksigner_kms_type external" in result.stderr
-    assert "signing_helper.py" in result.stderr
-    assert "payload_signer.py" in result.stderr
 
 
 def test_batch_process_sees_environment_set_after_the_handler(
@@ -609,6 +607,7 @@ def _sign_arguments(
 
 
 @pytest.mark.aosp
+@pytest.mark.usefixtures("audit_environment")
 def test_interceptor_signs_with_the_tree_apksigner_through_the_server(
     tmp_path: Path,
     aosp_top: Path,
@@ -653,7 +652,6 @@ def test_interceptor_signs_with_the_tree_apksigner_through_the_server(
                     env={
                         "PATH": f"{Path(java).parent}:{os.environ['PATH']}",
                         "SIGNING_COMMAND": "java",
-                        "DRY_RUN": "y",
                         "SIGNING_SERVER_SOCKET": str(server.socket_path),
                     },
                     check=False,

@@ -534,7 +534,7 @@ class SoftHsmVendor(Vendor):
         """
         logs_dir_raw = environment["SOFTHSM_LOGS_DIR"]
         logs_dir = Path(logs_dir_raw)
-        if not logs_dir.is_dir() and environment.get("DRY_RUN") != "y":
+        if not logs_dir.is_dir():
             try:
                 logs_dir.mkdir()
             except OSError as error:
@@ -646,41 +646,41 @@ class YubiHsmVendor(Vendor):
             / "vendor.yubihsm.interceptor.py",
         )
 
-        if environment.get("DRY_RUN") != "y":
-            yubihsm_tmpdir = environment.get("YUBIHSM_TMPDIR")
-            if not yubihsm_tmpdir:
-                yubihsm_tmpdir = tempfile.mkdtemp(
-                    prefix="yubihsm.",
-                    dir=str(tmpdir),
-                )
-                Path(yubihsm_tmpdir).chmod(0o700)
-                environment["YUBIHSM_TMPDIR"] = yubihsm_tmpdir
+        yubihsm_tmpdir = environment.get("YUBIHSM_TMPDIR")
+        if not yubihsm_tmpdir:
+            yubihsm_tmpdir = tempfile.mkdtemp(
+                prefix="yubihsm.",
+                dir=str(tmpdir),
+            )
+            Path(yubihsm_tmpdir).chmod(0o700)
+            environment["YUBIHSM_TMPDIR"] = yubihsm_tmpdir
 
-            if environment.get("NEVER_START_YUBIHSM_CONNECTOR") != "y":
-                pid_file = Path(yubihsm_tmpdir) / "yubihsm_connector.pid"
-                connector = YubiHsmConnector(
-                    connector_config_from_environment(environment, pid_file),
-                )
-                connector.start()
-                if pid_file.exists():
-                    environment["YUBIHSM_CONNECTOR_PIDFILE"] = str(pid_file)
+        if environment.get("NEVER_START_YUBIHSM_CONNECTOR") != "y":
+            pid_file = Path(yubihsm_tmpdir) / "yubihsm_connector.pid"
+            connector = YubiHsmConnector(
+                connector_config_from_environment(environment, pid_file),
+            )
+            connector.start()
+            if pid_file.exists():
+                environment["YUBIHSM_CONNECTOR_PIDFILE"] = str(pid_file)
 
-            _default(
-                environment,
-                "YUBIHSM_LOCKFILE",
-                str(Path(yubihsm_tmpdir) / "yubihsm.lock"),
+        _default(
+            environment,
+            "YUBIHSM_LOCKFILE",
+            str(Path(yubihsm_tmpdir) / "yubihsm.lock"),
+        )
+
+        logs_dir = Path.cwd() / "logs"
+        if not is_audit_log_repository(logs_dir):
+            raise RuntimeError(
+                f"YUBIHSM_LOGS_DIR ({logs_dir}) is not the expected git "
+                "repository.\n"
+                "Are you sure you are calling this script from the right "
+                "place?\n"
+                "Did you clone the audit log git repository already?",
             )
 
-            logs_dir = Path.cwd() / "logs"
-            if not is_audit_log_repository(logs_dir):
-                raise RuntimeError(
-                    f"YUBIHSM_LOGS_DIR ({logs_dir}) is not the expected git "
-                    "repository.\n"
-                    "Are you sure you are calling this script from the right "
-                    "place?\n"
-                    "Did you clone the audit log git repository already?",
-                )
-            environment["YUBIHSM_LOGS_DIR"] = str(logs_dir)
+        environment["YUBIHSM_LOGS_DIR"] = str(logs_dir)
 
     def initialize_release(
         self,
@@ -699,8 +699,6 @@ class YubiHsmVendor(Vendor):
             RuntimeError: If the YubiHSM refuses an operation or cannot be
                 reached.
         """
-        if environment.get("DRY_RUN") == "y":
-            return
         from yubihsm.exceptions import YubiHsmError
 
         config = yubihsm_config_from_environment(environment)
@@ -763,11 +761,7 @@ class YubiHsmVendor(Vendor):
         Record the end of the release in the audit log when the release
         initialization completed. Failures are reported and ignored.
         """
-        if (
-            not record_finish
-            or not environment.get("AUDIT_LOG_PATH")
-            or environment.get("DRY_RUN") == "y"
-        ):
+        if not record_finish or not environment.get("AUDIT_LOG_PATH"):
             return
         config = yubihsm_config_from_environment(environment)
         try:
@@ -794,8 +788,6 @@ class YubiHsmVendor(Vendor):
         for device, key_ids in key_ids_by_device.items():
             if not key_ids:
                 raise RuntimeError(f"The keymapper has no keys for {device}")
-        if environment.get("DRY_RUN") == "y":
-            return (), tuple(devices)
         loaded = get_loaded_key_ids(config)
         with_loaded_keys: list[str] = []
         without_loaded_keys: list[str] = []
@@ -822,25 +814,22 @@ class YubiHsmVendor(Vendor):
         """
         config = yubihsm_config_from_environment(environment)
         with yubihsm_lock(environment.get("YUBIHSM_LOCKFILE")):
-            audit_log_path: Path | None = None
-            if environment.get("DRY_RUN") != "y":
-                if environment.get("AUDIT_LOG_PATH"):
-                    audit_log_path = Path(environment["AUDIT_LOG_PATH"])
-                else:
-                    identity = get_device_identity(config)
-                    audit_log_path = (
-                        Path(environment["YUBIHSM_LOGS_DIR"])
-                        / identity.name
-                        / f"{formatted_date()}-load-keys.log"
-                    )
+            if environment.get("AUDIT_LOG_PATH"):
+                audit_log_path = Path(environment["AUDIT_LOG_PATH"])
+            else:
+                identity = get_device_identity(config)
+                audit_log_path = (
+                    Path(environment["YUBIHSM_LOGS_DIR"])
+                    / identity.name
+                    / f"{formatted_date()}-load-keys.log"
+                )
 
             def extract(comment: str) -> None:
-                if audit_log_path is not None:
-                    extract_and_save_audit_log(
-                        config,
-                        audit_log_path,
-                        comment=comment,
-                    )
+                extract_and_save_audit_log(
+                    config,
+                    audit_log_path,
+                    comment=comment,
+                )
 
             try:
                 key_dir = Path(environment.get("KEY_DIR", "keys/"))

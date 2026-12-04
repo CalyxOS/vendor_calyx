@@ -606,7 +606,7 @@ def _vendor_environment(yubihsm: Connector, key_dir: Path) -> dict[str, str]:
         "YUBIHSM_WRAP_KEY_ID": f"{YUBIHSM_WRAP_ID:#06x}",
         "YUBIHSM_ONDEMAND_DOMAIN": "3",
         "KEY_DIR": str(key_dir),
-        "DRY_RUN": "y",
+        "YUBIHSM_LOGS_DIR": str(key_dir / "logs"),
     }
 
 
@@ -631,36 +631,13 @@ def test_split_devices_partitions_by_key_availability(
     )
 
     with_loaded, without_loaded = YubiHsmVendor().split_devices_by_loaded_keys(
-        {**_vendor_environment(yubihsm, tmp_path), "DRY_RUN": ""},
+        _vendor_environment(yubihsm, tmp_path),
         StaticKeymapper.from_file(keymap_file),
         ["bramble", "uncertified", "certified-only", "missing"],
     )
 
     assert with_loaded == ("bramble", "uncertified")
     assert without_loaded == ("certified-only", "missing")
-
-
-def test_split_devices_plans_a_dry_run_without_the_hsm(
-    yubihsm: Connector,
-    tmp_path: Path,
-) -> None:
-    yubihsm.plug(None)
-    keymap_file = tmp_path / "keymap.tsv"
-    _write_keymap(
-        keymap_file,
-        [
-            ("0x1000", "bramble", "avb", "vbmeta"),
-            ("0x1001", "redfin", "avb", "vbmeta"),
-        ],
-    )
-
-    split = YubiHsmVendor().split_devices_by_loaded_keys(
-        _vendor_environment(yubihsm, tmp_path),
-        StaticKeymapper.from_file(keymap_file),
-        ["bramble", "redfin"],
-    )
-
-    assert split == ((), ("bramble", "redfin"))
 
 
 def test_split_devices_rejects_a_device_without_keymap_rows(
