@@ -1210,8 +1210,17 @@ def test_avb_algorithm_follows_the_avb_key_size(
     assert avb_algorithm_for(environment, keymapper) == algorithm
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "compression"),
+    (
+        ("--x", "--enable_replace_zstd=true"),
+        ("--x --enable_replace_zstd=false", "--enable_replace_zstd=false"),
+    ),
+)
 def test_release_passes_extra_ota_args_to_the_ota_tool(
     release_tree: Path,
+    extra_args: str,
+    compression: str,
 ) -> None:
     write_target_files_zip(
         release_tree / f"calyx_bramble-target_files-{BUILD_NUMBER}.zip",
@@ -1220,11 +1229,21 @@ def test_release_passes_extra_ota_args_to_the_ota_tool(
     result = run_release(
         release_tree,
         "bramble",
-        environment={"EXTRA_OTA_ARGS": "--x"},
+        environment={"EXTRA_OTA_ARGS": extra_args},
     )
 
     assert result.returncode == 0, result.stderr
-    assert " --x " in _command_line(result.stderr, "ota_from_target_files")
+    arguments = shlex.split(
+        _command_line(result.stderr, "ota_from_target_files"),
+    )
+    assert "--x" in arguments
+
+    compression_flags = [
+        argument
+        for argument in arguments
+        if argument.startswith("--enable_replace_zstd=")
+    ]
+    assert compression_flags[-1] == compression
 
 
 def test_release_with_an_id2b_keymap_file_runs_the_id2b_commands(
