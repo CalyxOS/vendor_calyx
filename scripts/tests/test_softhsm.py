@@ -32,6 +32,7 @@ from conftest import (
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from software_rsa import avb_input, verifies
+from yubihsm_emulator import Connector
 
 TOKEN_LABEL = "androsign-test"
 SOFTHSM_KEYGEN_FIXTURE = FIXTURES_DIR / "softhsm-keygen.json"
@@ -430,6 +431,7 @@ def test_releasetools_reuses_a_cached_kms_signature(
     tmp_path: Path,
     generated_softhsm_keys: tuple[Path, dict[str, str]],
     aosp_top: Path,
+    yubihsm: Connector,
 ) -> None:
     output, base_environment = generated_softhsm_keys
     apksigner = aosp_jar_command(aosp_top, "apksigner.jar")
@@ -461,7 +463,10 @@ def test_releasetools_reuses_a_cached_kms_signature(
             ),
             "YUBIHSM_SIGNING_CACHE": str(cache),
             "YUBIHSM_LOCKFILE": "",
-            "DRY_RUN": "y",
+            "YUBIHSM_CONNECTOR": yubihsm.url,
+            "YUBIHSM_AUTHKEY": "0x0001",
+            "YUBIHSM_PASSWORD": "password",
+            "AUDIT_LOG_PATH": str(tmp_path / "audit.log"),
         },
         check=False,
     )

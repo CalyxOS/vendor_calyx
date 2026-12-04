@@ -50,7 +50,6 @@ def _audit_environment(
         "SIGNING_COMMAND": command,
         "YUBIHSM_SIGNING_CACHE": "",
         "YUBIHSM_LOCKFILE": "",
-        "DRY_RUN": "",
         "YUBIHSM_AUTHKEY": "0x0001",
         "YUBIHSM_PASSWORD": "password",
         "AUDIT_LOG_PATH": str(tmp_path / "audit.log"),
@@ -100,7 +99,7 @@ def test_signing_commands_append_to_the_audit_log(
     assert yubihsm.device.unread_log() == []
 
 
-def test_dry_run_writes_no_audit_log(
+def test_interceptor_refuses_the_removed_dry_run_mode(
     tmp_path: Path,
     yubihsm: Connector,
 ) -> None:
@@ -120,7 +119,8 @@ def test_dry_run_writes_no_audit_log(
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1
+    assert result.stderr == "error: DRY_RUN=y is not supported.\n"
     assert not (tmp_path / "audit.log").exists()
 
 
@@ -146,7 +146,7 @@ def test_apksigner_skips_signature_schemes_below_min_sdk_version(
 
     result = run(
         [YUBIHSM_INTERCEPTOR, *args, min_sdk_version],
-        env=_audit_environment(tmp_path, bin_dir, "java", yubihsm, DRY_RUN="y"),
+        env=_audit_environment(tmp_path, bin_dir, "java", yubihsm),
         check=False,
     )
 
@@ -178,7 +178,6 @@ def test_java_named_by_its_path_is_classified_as_java(
             bin_dir,
             str(java),
             yubihsm,
-            DRY_RUN="y",
         ),
         check=False,
     )
@@ -218,7 +217,6 @@ def test_relays_output_and_exit_code(tmp_path: Path) -> None:
         [YUBIHSM_INTERCEPTOR, "info_image"],
         env={
             "SIGNING_COMMAND": "avbtool",
-            "DRY_RUN": "y",
             **path_prepending(tmp_path),
         },
         check=False,
@@ -230,6 +228,7 @@ def test_relays_output_and_exit_code(tmp_path: Path) -> None:
 
 def test_apksigner_without_signing_cache_leaves_cwd_alone(
     tmp_path: Path,
+    yubihsm: Connector,
 ) -> None:
     unsigned = tmp_path / "unsigned.apk"
     unsigned.write_bytes(b"unsigned content")
@@ -270,8 +269,7 @@ printf %s "freshly signed" > "$out"
             cwd=cwd,
             env={
                 **environment,
-                "SIGNING_COMMAND": "java",
-                "DRY_RUN": "y",
+                **_audit_environment(tmp_path, bin_dir, "java", yubihsm),
                 "RUNS": str(runs),
                 **path_prepending(bin_dir),
             },
@@ -284,7 +282,10 @@ printf %s "freshly signed" > "$out"
     assert list(cwd.iterdir()) == []
 
 
-def test_retries_after_connector_failure(tmp_path: Path) -> None:
+def test_retries_after_connector_failure(
+    tmp_path: Path,
+    yubihsm: Connector,
+) -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -311,18 +312,30 @@ echo "signed on try $count"
 """,
     )
     pid_file = tmp_path / "connector.pid"
-    result = run(
-        [YUBIHSM_INTERCEPTOR, "--signing_helper", "x"],
-        env={
-            "SIGNING_COMMAND": "avbtool",
-            "YUBIHSM_CONNECTOR_PIDFILE": str(pid_file),
-            "YUBIHSM_CONNECTOR_BIN": str(connector_binary),
-            "YUBIHSM_CONNECTOR": f"http://127.0.0.1:{port}",
-            "DRY_RUN": "y",
-            **path_prepending(tmp_path),
-        },
-        check=False,
+    service = YubiHsmSessionService(
+        yubihsm_config(yubihsm),
+        audit_log_path=tmp_path / "audit.log",
     )
+    server = SigningServer(tmp_path / "signing.sock")
+    server.add_service(
+        {"yubihsm_extract_audit_log": service.extract_audit_log},
+        service.close,
+    )
+    with server:
+        result = run(
+            [YUBIHSM_INTERCEPTOR, "--signing_helper", "x"],
+            env=_audit_environment(
+                tmp_path,
+                tmp_path,
+                "avbtool",
+                yubihsm,
+                YUBIHSM_CONNECTOR_PIDFILE=str(pid_file),
+                YUBIHSM_CONNECTOR_BIN=str(connector_binary),
+                YUBIHSM_CONNECTOR=f"http://127.0.0.1:{port}",
+                SIGNING_SERVER_SOCKET=str(server.socket_path),
+            ),
+            check=False,
+        )
     assert result.returncode == 0, result.stderr
     assert "signed on try 2" in result.stdout
     assert call_count_file.read_text().strip() == "2"
@@ -378,7 +391,6 @@ def test_holds_lockfile_while_the_command_runs(tmp_path: Path) -> None:
         env={
             "SIGNING_COMMAND": "avbtool",
             "YUBIHSM_LOCKFILE": str(lockfile),
-            "DRY_RUN": "y",
             **path_prepending(tmp_path),
         },
         check=False,
@@ -409,7 +421,6 @@ def test_retries_a_failed_audit_log_extraction(
     }.items():
         monkeypatch.setenv(name, value)
     for name in (
-        "DRY_RUN",
         "YUBIHSM_LOCKFILE",
         "YUBIHSM_SIGNING_CACHE",
     ):
@@ -429,6 +440,7 @@ def test_retries_a_failed_audit_log_extraction(
 def test_signing_cache_failures_fall_back_to_running_the_command(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    yubihsm: Connector,
 ) -> None:
     interceptor = load_script(YUBIHSM_INTERCEPTOR)
 
@@ -442,8 +454,7 @@ def test_signing_cache_failures_fall_back_to_running_the_command(
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
     for name, value in {
-        "SIGNING_COMMAND": "java",
-        "DRY_RUN": "y",
+        **_audit_environment(tmp_path, tmp_path, "java", yubihsm),
         "YUBIHSM_SIGNING_CACHE": str(cache_dir),
         **path_prepending(tmp_path),
     }.items():

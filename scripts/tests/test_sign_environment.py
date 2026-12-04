@@ -298,34 +298,6 @@ def test_maybe_initialize_vendor_rejects_empty_upload_script(
         )
 
 
-def test_maybe_initialize_vendor_dry_run_skips_full_setup(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    def refuse_to_start(self: YubiHsmConnector) -> None:
-        raise AssertionError("DRY_RUN must not start yubihsm-connector")
-
-    monkeypatch.setattr(YubiHsmConnector, "start", refuse_to_start)
-    monkeypatch.chdir(tmp_path)
-    tmpdir = tmp_path / "tmp"
-    tmpdir.mkdir()
-    environment = {
-        "PKCS11_VENDOR": "yubihsm",
-        "YUBIHSM_AUTHKEY": "0x0001",
-        "YUBIHSM_PASSWORD": "secret",
-        "DRY_RUN": "y",
-    }
-
-    maybe_initialize_vendor(
-        environment,
-        load_vendor(environment),
-        tmpdir=tmpdir,
-    )
-
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["tmp"]
-    assert list(tmpdir.iterdir()) == []
-
-
 def test_maybe_initialize_vendor_requires_logs_dir(
     tmp_path: Path,
     yubihsm_vendor_tree: dict[str, str],
@@ -554,18 +526,6 @@ def test_initialize_yubihsm_release_skips_ensure_key_when_disabled(
     assert Path(release_environment["AUDIT_LOG_PATH"]).is_file()
 
 
-def test_initialize_yubihsm_release_dry_run_is_a_noop(tmp_path: Path) -> None:
-    environment = {"PKCS11_VENDOR": "yubihsm", "DRY_RUN": "y"}
-
-    _initialize_release(
-        environment,
-        device="bramble",
-        build_number="2026081500",
-    )
-
-    assert "AUDIT_LOG_PATH" not in environment
-
-
 def test_initialize_yubihsm_release_names_the_logs_after_the_command(
     release_environment: dict[str, str],
 ) -> None:
@@ -635,25 +595,6 @@ def test_initialize_softhsm_release_stamps_the_exec_log_in_one_format(
         r"2026081500-bramble-\d{8}-\d{6}-release-exec\.log",
         Path(environment["EXEC_LOG_PATH"]).name,
     )
-
-
-def test_initialize_softhsm_release_dry_run_creates_no_logs_dir(
-    tmp_path: Path,
-) -> None:
-    logs_dir = tmp_path / "logs"
-    environment = {
-        "PKCS11_VENDOR": "softhsm",
-        "SOFTHSM_LOGS_DIR": str(logs_dir),
-        "DRY_RUN": "y",
-    }
-
-    _initialize_release(
-        environment,
-        device="bramble",
-        build_number="2026081500",
-    )
-
-    assert not logs_dir.exists()
 
 
 @pytest.mark.parametrize(

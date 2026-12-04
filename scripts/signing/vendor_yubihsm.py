@@ -823,8 +823,6 @@ def limit_ondemand_objects(
     key_dir: Path,
     ondemand_domains: str,
     after_delete: Callable[[str], None] | None = None,
-    *,
-    dry_run: bool = False,
 ) -> None:
     """
     Evict on-demand objects until the HSM has enough free storage.
@@ -841,8 +839,6 @@ def limit_ondemand_objects(
         ondemand_domains: Domain(s) on-demand objects live in.
         after_delete: Called after every delete, successful or not, with
             an "Operation: ... Result: N" line describing it.
-        dry_run: Print each delete's "Operation:" line instead of
-            deleting it, so that nothing is freed.
 
     Returns:
         None.
@@ -875,10 +871,6 @@ def limit_ondemand_objects(
             f"Operation: delete-object --object-id {obj.id:#06x} "
             f"--object-type {object_type_name}"
         )
-        if dry_run:
-            print(command, file=sys.stderr)
-            last_id = obj.id
-            continue
         try:
             delete_object(config, obj.id, obj.object_type)
         except Exception:

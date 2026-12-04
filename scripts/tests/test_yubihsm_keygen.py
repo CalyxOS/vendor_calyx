@@ -259,7 +259,7 @@ def test_yubihsm_keygen_sizes_only_avb_and_apex_payload_keys(
     ]
 
 
-def test_yubihsm_keygen_previews_its_device_writes_under_dry_run(
+def test_yubihsm_keygen_refuses_the_removed_dry_run_mode(
     tmp_path: Path,
     yubihsm: Connector,
 ) -> None:
@@ -277,7 +277,8 @@ def test_yubihsm_keygen_previews_its_device_writes_under_dry_run(
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1
+    assert result.stderr == "error: DRY_RUN=y is not supported.\n"
     assert yubihsm.device.objects == objects
     assert not {
         COMMAND.GENERATE_ASYMMETRIC_KEY,
@@ -287,12 +288,6 @@ def test_yubihsm_keygen_previews_its_device_writes_under_dry_run(
         COMMAND.DELETE_OBJECT,
     } & {command for command, _ in yubihsm.device.history}
     assert file_tree(root / "keys") == {}
-    generated = [
-        line.split("--key-id ")[1].split()[0]
-        for line in result.stderr.splitlines()
-        if "generate-asymmetric-key" in line
-    ]
-    assert generated == ["0x2000", "0x1300", "0x1100", "0x1200"]
 
 
 FAKE_AVBTOOL = """#!/bin/sh
@@ -354,23 +349,3 @@ def test_yubihsm_keygen_derives_the_public_keys_a_failed_run_left_out(
     assert public_key.read_text() == "avb public key"
     assert hsm_copy.read_text() == "avb public key"
     assert "already exists" not in rerun.stderr
-
-
-def test_yubihsm_keygen_derives_no_public_key_in_a_dry_run(
-    tmp_path: Path,
-    yubihsm: Connector,
-) -> None:
-    root = tmp_path / "tree"
-    avbtool = install_executable(tmp_path / "avbtool", FAKE_AVBTOOL)
-    environment = _keygen_tree(root, yubihsm, avbtool)
-    run([KEYGEN_SH, root / "keys"], cwd=root, env=environment)
-    public_key = next((root / "keys").glob("*.avbpubkey"))
-    public_key.unlink()
-
-    run(
-        [KEYGEN_SH, root / "keys"],
-        cwd=root,
-        env={**environment, "DRY_RUN": "y"},
-    )
-
-    assert not public_key.exists()
