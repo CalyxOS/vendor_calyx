@@ -68,7 +68,7 @@ run_command_maybe_batch() {
         # If signing cache is enabled, we'll try the cache first
         if [ -d "${YUBIHSM_SIGNING_CACHE:-}" ]; then
             # cache is enabled, so check cache
-            if "$pkcs11_scriptpath/signing_cache.py" --from-cache "$cmd" "${args[@]}"; then
+            if "$pkcs11_scriptpath/../signing/signing_cache.py" --from-cache "$cmd" "${args[@]}"; then
               cache_miss=false
             else
               cache_miss=true
@@ -147,7 +147,7 @@ run_command_maybe_batch() {
 
   # if cache wasn't used and there was no error, cache this output file for later use
   if [ "${cache_miss}" = true ] && [ "${err:-0}" = "0" ] && [ -d "${YUBIHSM_SIGNING_CACHE:-}" ]; then
-    "$pkcs11_scriptpath/signing_cache.py" --to-cache "$cmd" "${args[@]}"
+    "$pkcs11_scriptpath/../signing/signing_cache.py" --to-cache "$cmd" "${args[@]}"
   fi
 
   # extract audit log, if we had a signing command and didn't get the result from cache
