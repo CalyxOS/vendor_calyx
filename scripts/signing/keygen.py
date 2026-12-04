@@ -92,10 +92,8 @@ class KeygenDriver(abc.ABC):
         """
         Derive the missing public key files of an AVB or APEX key from its
         certificate in the output directory, as left by a run that failed
-        after writing the certificate. Writes nothing under DRY_RUN=y.
+        after writing the certificate.
         """
-        if self.environment.get("DRY_RUN") == "y":
-            return
         certificate = self.key_out_dir / f"{mapped_value}.x509.pem"
         if certificate.exists():
             export_public_keys(
@@ -674,13 +672,8 @@ class YubiHsmKeygenDriver(KeygenDriver):
             hsm_copy.parent.mkdir(parents=True, exist_ok=True)
             write_file_atomically(hsm_copy, path.read_bytes())
 
-    def _dry_run(self) -> bool:
-        return self.environment.get("DRY_RUN") == "y"
-
     def _extract_logs(self, comment: str) -> None:
-        """Append the device audit log with a comment, unless DRY_RUN=y."""
-        if self._dry_run():
-            return
+        """Append the device audit log with a comment."""
         config = self._config()
         extract_and_save_audit_log(
             config,
@@ -694,13 +687,9 @@ class YubiHsmKeygenDriver(KeygenDriver):
         operation: Callable[[], object],
     ) -> None:
         """
-        Run one device operation and record it in the audit log, named
-        with its arguments and followed by its result, or under DRY_RUN=y
-        print the record instead.
+        Run one device operation and record its arguments and result in
+        the audit log.
         """
-        if self._dry_run():
-            print(f"Operation: {' '.join(command)}", file=sys.stderr)
-            return
         error: BaseException | None = None
         try:
             operation()
@@ -716,9 +705,8 @@ class YubiHsmKeygenDriver(KeygenDriver):
 
     def _record(self, comment: str, *, failed: bool = False) -> None:
         """
-        Append the audit log with a comment, unless DRY_RUN=y. A failed
-        extraction is reported, and raised unless the operation recorded
-        failed or NO_LOG_FAIL=y.
+        Append the audit log with a comment. Report extraction failures
+        and raise them unless the operation failed or NO_LOG_FAIL=y.
         """
         try:
             self._extract_logs(comment)
@@ -789,10 +777,6 @@ class YubiHsmKeygenDriver(KeygenDriver):
         environment["AUDIT_LOG_PATH"] = (
             f"{logs_dir}/{name}/{sign_environment.formatted_date()}-keygen.log"
         )
-        if self._dry_run():
-            self._limit_ondemand_objects()
-            return
-
         self.unique_key_out_dir.mkdir(parents=True, exist_ok=True)
         attestation_key = self.unique_key_out_dir / "YubiHSM_attestation.pem"
         attestation_key.write_bytes(get_certificate(self._config(), "0x0000"))
@@ -811,11 +795,8 @@ class YubiHsmKeygenDriver(KeygenDriver):
     def _copy_to_other_dirs(self, source: Path) -> None:
         """
         Copy a file into the HSM's directory, replacing it, and into the
-        main output directory unless it is already there. Copies nothing
-        under DRY_RUN=y.
+        main output directory unless it is already there.
         """
-        if self._dry_run():
-            return
         relative = source.relative_to(self.unique_key_out_dir)
         hsm_copy = self.hsm_key_out_dir / relative
         main_copy = self.key_out_dir / relative
@@ -836,7 +817,6 @@ class YubiHsmKeygenDriver(KeygenDriver):
             self.key_out_dir,
             self.environment["YUBIHSM_ONDEMAND_DOMAIN"],
             self._record,
-            dry_run=self._dry_run(),
         )
 
     def _domains(self, key_id: str) -> str:
@@ -875,8 +855,7 @@ class YubiHsmKeygenDriver(KeygenDriver):
         the backup into the other output directories.
         """
         output = self.unique_key_out_dir / f"{key_id}-asymmetric-key.yhw"
-        if not self._dry_run():
-            self.unique_key_out_dir.mkdir(parents=True, exist_ok=True)
+        self.unique_key_out_dir.mkdir(parents=True, exist_ok=True)
         self.back_up_wrapped_key(key_id, output)
         self._copy_to_other_dirs(output)
 
@@ -924,8 +903,7 @@ class YubiHsmKeygenDriver(KeygenDriver):
     def back_up_wrapped_key(self, key_id: str, output: Path) -> None:
         """
         Write a key wrapped under YUBIHSM_WRAP_KEY_ID to output, and
-        record the export in the audit log, or under DRY_RUN=y print the
-        record instead.
+        record the export in the audit log.
 
         Args:
             key_id: The key's ID, e.g. "0x2000".
@@ -953,7 +931,7 @@ class YubiHsmKeygenDriver(KeygenDriver):
     def _write_stored_certificate(self, key_id: str, certificate: Path) -> bool:
         """
         Write the certificate stored on the HSM under a key's ID, if there
-        is one and it certifies the key, except under DRY_RUN.
+        is one and it certifies the key.
 
         Args:
             key_id: The key's ID, e.g. "0x2000".
@@ -986,8 +964,8 @@ class YubiHsmKeygenDriver(KeygenDriver):
             != public_key
         ):
             return False
-        if not self._dry_run():
-            certificate.write_bytes(stored)
+        certificate.write_bytes(stored)
+
         return True
 
     def generate_cert(
@@ -1003,19 +981,18 @@ class YubiHsmKeygenDriver(KeygenDriver):
         written out instead, since releases have signed with it.
 
         Raises:
-            KeygenError: If the key is backed up but not on the HSM, outside
-                DRY_RUN.
+            KeygenError: If the key is backed up but not on the HSM.
         """
         environment = self.environment
-        if not self._dry_run():
-            if not self._key_is_loaded(key_id):
-                print(
-                    f"Key {key_id} is not on the HSM. Load it from its "
-                    "backup before keygen writes its certificate.",
-                    file=sys.stderr,
-                )
-                raise KeygenError(f"key {key_id} is not on the HSM")
-            self.unique_key_out_dir.mkdir(parents=True, exist_ok=True)
+        if not self._key_is_loaded(key_id):
+            print(
+                f"Key {key_id} is not on the HSM. Load it from its "
+                "backup before keygen writes its certificate.",
+                file=sys.stderr,
+            )
+            raise KeygenError(f"key {key_id} is not on the HSM")
+
+        self.unique_key_out_dir.mkdir(parents=True, exist_ok=True)
         certificate = self.unique_key_out_dir / f"{key_id}.x509.pem"
         if not self._write_stored_certificate(key_id, certificate):
             attestation = self.unique_key_out_dir / f"{key_id}.attestation.pem"
@@ -1039,16 +1016,16 @@ class YubiHsmKeygenDriver(KeygenDriver):
                 attest,
             )
             self._copy_to_other_dirs(attestation)
-            if not self._dry_run():
-                shutil.copy2(attestation, certificate)
+            shutil.copy2(attestation, certificate)
+
         self._copy_to_other_dirs(certificate)
-        if not self._dry_run():
-            export_public_keys(
-                environment,
-                certificate,
-                key_type,
-                self._copy_to_other_dirs,
-            )
+        export_public_keys(
+            environment,
+            certificate,
+            key_type,
+            self._copy_to_other_dirs,
+        )
+
         self._limit_ondemand_objects()
 
     def cleanup(self) -> bool:

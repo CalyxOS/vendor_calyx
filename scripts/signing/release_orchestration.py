@@ -41,7 +41,6 @@ from .release_execution import (
     defer_signals,
     exit_on_signals,
     format_sha256sum,
-    render_release_tool,
     run_release_tool,
 )
 from .sign_planning import is_build_number
@@ -406,7 +405,6 @@ class SigningSession:
         self.cwd = cwd
         self.metadata = metadata
         self.device = device
-        self.dry_run = environment.get("DRY_RUN") == "y"
         self.args = _SessionArgs(
             releasetools=read_words(
                 environment.get("EXTRA_RELEASETOOLS_ARGS", ""),
@@ -561,7 +559,7 @@ class SigningSession:
             raise Abort(1) from error
 
         exec_log_path = self.environment.get("EXEC_LOG_PATH")
-        if exec_log_path and not self.dry_run:
+        if exec_log_path:
             try:
                 self.transcript.start(Path(exec_log_path))
             except OSError as error:
@@ -570,7 +568,7 @@ class SigningSession:
                     f"({error}), going on without it",
                     file=sys.stderr,
                 )
-        sys.stderr.write("Command: " + render_release_tool(command_argv))
+        print(f"Command: {shlex.join(command_argv)}\n", file=sys.stderr)
 
     def _maybe_start_signing_server(self) -> None:
         """
@@ -585,10 +583,7 @@ class SigningSession:
             RuntimeError: If the server cannot start.
         """
         interceptor = self.environment.get("SIGNING_COMMAND_INTERCEPTOR", "")
-        if (
-            self.dry_run
-            or Path(interceptor).name != "vendor.yubihsm.interceptor.py"
-        ):
+        if Path(interceptor).name != "vendor.yubihsm.interceptor.py":
             return
         from .yubihsm_session_service import yubihsm_signing_server
 
@@ -614,29 +609,20 @@ class SigningSession:
             ) from error
         self.environment["SIGNING_SERVER_SOCKET"] = str(socket_path)
 
-    def _invoke(self, argv: list[str]) -> int:
-        if self.dry_run:
-            sys.stderr.write(render_release_tool(argv))
-            return 0
-        return run_release_tool(argv)
-
     def _run_tool(self, argv: list[str]) -> None:
         """
-        Run or under DRY_RUN=y print one release tool invocation.
+        Run one release tool invocation.
 
         Raises:
             Abort: With exit status 1, if the tool fails.
         """
-        if self._invoke(argv) != 0:
+        if run_release_tool(argv) != 0:
             raise Abort(1)
 
     def _write_checksum(self, out_dir: Path, filename: str) -> None:
         """
-        Write filename's checksum to filename.sha256sum in out_dir,
-        unless DRY_RUN=y.
+        Write filename's checksum to filename.sha256sum in out_dir.
         """
-        if self.dry_run:
-            return
         (out_dir / f"{filename}.sha256sum").write_text(
             format_sha256sum(out_dir, filename),
         )
@@ -727,29 +713,24 @@ class ReleaseOrchestrator(SigningSession):
                 ],
             )
 
-        if not self.dry_run:
-            version = self._extract_build_id(target_files)
-            factory_env = resolve_device_family_environment(
-                self.device,
-                self.extra_devices,
-                target_files,
+        version = self._extract_build_id(target_files)
+        factory_env = resolve_device_family_environment(
+            self.device,
+            self.extra_devices,
+            target_files,
+        )
+        avb_custom_key = self._avb_custom_key()
+        if (
+            factory_image
+            and not factory_env.get("SKIP_AVB_CUSTOM_KEY")
+            and avb_custom_key is not None
+            and not avb_custom_key.is_file()
+        ):
+            raise ReleaseUsageError(
+                f"AVB custom key {avb_custom_key} does not exist",
             )
-            avb_custom_key = self._avb_custom_key()
-            if (
-                factory_image
-                and not factory_env.get("SKIP_AVB_CUSTOM_KEY")
-                and avb_custom_key is not None
-                and not avb_custom_key.is_file()
-            ):
-                raise ReleaseUsageError(
-                    f"AVB custom key {avb_custom_key} does not exist",
-                )
-        else:
-            version = "version_placeholder"
-            factory_env = {}
 
-        if not self.dry_run:
-            out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
 
         keep_existing = self.environment.get("KEEP_EXISTING", "")
 
@@ -769,13 +750,12 @@ class ReleaseOrchestrator(SigningSession):
                 "Skipping signing and OTA generation, creating factory image "
                 "from unsigned target files",
             )
-            if not self.dry_run:
-                signed_target_files.unlink(missing_ok=True)
-                try:
-                    shutil.copyfile(target_files, signed_target_files)
-                except OSError as error:
-                    print(f"cp: {error}", file=sys.stderr)
-                    raise Abort(1) from error
+            signed_target_files.unlink(missing_ok=True)
+            try:
+                shutil.copyfile(target_files, signed_target_files)
+            except OSError as error:
+                print(f"cp: {error}", file=sys.stderr)
+                raise Abort(1) from error
         else:
             release_args = self._build_release_arguments(rollback)
 
@@ -1005,15 +985,6 @@ class ReleaseOrchestrator(SigningSession):
         ]
         final_name = f"{self.device}-factory-{build}.zip"
         img_zip = out_dir / f"{self.device}-img-{build}.zip"
-        if self.dry_run:
-            sys.stderr.write(render_release_tool(argv))
-            print("Calculating sha256sum for factory image")
-            print(
-                "Removing intermediate file after factory image generation: "
-                f"{img_zip.name}",
-            )
-            return
-
         print("Running:", shlex.join(argv), file=sys.stderr)
         assembled = subprocess.run(
             argv,
@@ -1048,16 +1019,11 @@ def _vendor_release_reads_build_number(
     environment: MutableMapping[str, str],
 ) -> bool:
     """
-    Return whether initializing the vendor for a release names its logs
-    after BUILD_NUMBER, which the SoftHSM vendor always does and the
-    YubiHSM vendor does outside DRY_RUN, unless the release is initialized
-    already.
+    Return whether vendor initialization needs BUILD_NUMBER for its logs.
     """
     if environment.get("PKCS11_VENDOR_INITIALIZED_RELEASE") == "y":
         return False
-    if environment.get("PKCS11_VENDOR") == "yubihsm":
-        return environment.get("DRY_RUN") != "y"
-    return environment.get("PKCS11_VENDOR") == "softhsm"
+    return environment.get("PKCS11_VENDOR") in {"yubihsm", "softhsm"}
 
 
 class DeltaOrchestrator(SigningSession):
@@ -1123,7 +1089,7 @@ class DeltaOrchestrator(SigningSession):
         old_dir = f"archive/release-{self.device}-{self.old}"
         new_dir = f"archive/release-{self.device}-{self.new}"
         incremental = f"{self.device}-incremental-{self.old}-{self.new}.zip"
-        code = self._invoke(
+        code = run_release_tool(
             [
                 ota_from_target_files,
                 *self.args.releasetools,

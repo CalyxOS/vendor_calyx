@@ -114,8 +114,7 @@ def extract_logs(comment: str) -> None:
     """
     Append the YubiHSM's new audit log entries and a comment line.
 
-    A no-op under DRY_RUN, and requires AUDIT_LOG_PATH, YUBIHSM_AUTHKEY and
-    YUBIHSM_PASSWORD to be set otherwise.
+    Requires AUDIT_LOG_PATH, YUBIHSM_AUTHKEY and YUBIHSM_PASSWORD.
 
     Args:
         comment: Text of the comment line written after the entries.
@@ -124,8 +123,6 @@ def extract_logs(comment: str) -> None:
         RuntimeError: If AUDIT_LOG_PATH is unset or the extraction fails.
         KeyError: If YUBIHSM_AUTHKEY or YUBIHSM_PASSWORD is unset.
     """
-    if os.environ.get("DRY_RUN") == "y":
-        return
     log_path = os.environ.get("AUDIT_LOG_PATH")
     if not log_path:
         raise RuntimeError(
@@ -350,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The command's exit status.
     """
+    if os.environ.get("DRY_RUN") == "y":
+        print("error: DRY_RUN=y is not supported.", file=sys.stderr)
+        return 1
+
     arguments = sys.argv[1:] if argv is None else argv
     cmd = os.environ.get("SIGNING_COMMAND", "")
     command_name = Path(cmd).name

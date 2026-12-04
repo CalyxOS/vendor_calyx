@@ -591,6 +591,8 @@ PKCS11_ENVIRONMENT = {
 
 
 def make_release_tree(root: Path) -> Path:
+    from signing.metadata import load_metadata
+
     clear_variables = root / "device/common/clear-factory-images-variables.sh"
     clear_variables.parent.mkdir(parents=True)
     clear_variables.touch()
@@ -603,6 +605,11 @@ def make_release_tree(root: Path) -> Path:
     )
     _install_fake_release_tools(root)
     _write_avb_custom_keys(root)
+    for device in load_metadata(TEST_METADATA).all_devices:
+        write_target_files_zip(
+            root / f"calyx_{device}-target_files-{BUILD_NUMBER}.zip",
+        )
+
     return root
 
 
@@ -653,7 +660,6 @@ def run_release(
     device: str,
     *,
     environment: dict[str, str] | None = None,
-    dry_run: bool = True,
     target_files_arg: str | None = "_default_",
 ) -> subprocess.CompletedProcess[str]:
     """
@@ -664,8 +670,6 @@ def run_release(
             files.
         device: Android product whose release flow should be exercised.
         environment: Optional release environment overrides.
-        dry_run: Whether release tools should only be rendered instead of
-            executed.
         target_files_arg: The target-files argument, "_default_" for the
             usual calyx_<device>-target_files-<build>.zip name and None for
             none.
@@ -682,24 +686,12 @@ def run_release(
         "OTA_ONLY": "y",
         **(environment or {}),
     }
-    if dry_run:
-        variables["DRY_RUN"] = "y"
     argv: list[str | Path] = [SCRIPTS_DIR / "release.sh", device]
     if target_files_arg == "_default_":
         argv.append(f"calyx_{device}-target_files-{BUILD_NUMBER}.zip")
     elif target_files_arg is not None:
         argv.append(target_files_arg)
     return run(argv, cwd=release_tree, env=variables, check=False)
-
-
-DRY_RUN_FIXTURES = FIXTURES_DIR / "dry-run"
-
-
-def normalize_dry_run(stderr: str, tree: Path) -> str:
-    return stderr.replace(str(SCRIPTS_DIR), "<scripts>").replace(
-        str(tree),
-        "<tree>",
-    )
 
 
 METADATA_PLACEHOLDERS = (

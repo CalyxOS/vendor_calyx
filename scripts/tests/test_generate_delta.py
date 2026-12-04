@@ -12,11 +12,9 @@ from pathlib import Path
 
 import pytest
 from conftest import (
-    DRY_RUN_FIXTURES,
     PKCS11_ENVIRONMENT,
     SCRIPTS_DIR,
     install_executable,
-    normalize_dry_run,
     run,
     write_target_files_zip,
 )
@@ -62,6 +60,9 @@ def delta_tree(tmp_path: Path) -> Path:
         target_files = _target_files_path(tmp_path, build)
         target_files.parent.mkdir(parents=True)
         write_target_files_zip(target_files)
+
+    _install_fake_ota_tool(tmp_path)
+
     return tmp_path
 
 
@@ -69,7 +70,6 @@ def run_generate_delta(
     root: Path,
     *,
     environment: dict[str, str] | None = None,
-    dry_run: bool = True,
     arguments: tuple[str, ...] = (DEVICE, BUILD_OLD, BUILD_NEW),
 ) -> subprocess.CompletedProcess[str]:
     variables = {
@@ -77,8 +77,6 @@ def run_generate_delta(
         "TMPDIR": str(root),
         **(environment or {}),
     }
-    if dry_run:
-        variables["DRY_RUN"] = "y"
     return run(
         [SCRIPTS_DIR / "generate_delta.sh", *arguments],
         cwd=root,
@@ -96,7 +94,7 @@ def test_generate_delta_finds_its_ota_tool_in_a_source_tree(
     tool = delta_tree / SOONG_OTA_FROM_TARGET_FILES
     if built:
         tool.parent.mkdir(parents=True)
-        tool.write_text("#!/bin/sh\n")
+        tool.write_text((delta_tree / "bin/ota_from_target_files").read_text())
         tool.chmod(0o755)
 
     result = run_generate_delta(delta_tree)
@@ -117,7 +115,7 @@ def test_generate_delta_creates_incremental_and_checksum(
 ) -> None:
     _install_fake_ota_tool(delta_tree)
 
-    result = run_generate_delta(delta_tree, dry_run=False)
+    result = run_generate_delta(delta_tree)
 
     assert result.returncode == 0, result.stderr
     out = _incremental_out_dir(delta_tree)
@@ -143,7 +141,6 @@ def test_generate_delta_removes_its_temporaries(
 
     result = run_generate_delta(
         delta_tree,
-        dry_run=False,
         environment={**DELTA_PKCS11_ENVIRONMENT, "TMPDIR": str(tmpdir)},
     )
 
@@ -153,31 +150,6 @@ def test_generate_delta_removes_its_temporaries(
         f"{DEVICE}-incremental-*",
     )
     assert bool(list(incrementals)) != fails
-
-
-DELTA_DRY_RUNS = {
-    "plaintext": {},
-    "pkcs11": DELTA_PKCS11_ENVIRONMENT,
-    "key-suffix": {"KEY_SUFFIX": "", "EXTRA_RELEASETOOLS_ARGS": "--verbose"},
-}
-
-
-@pytest.mark.parametrize("name", DELTA_DRY_RUNS)
-def test_generate_delta_dry_run_renders_the_expected_commands(
-    delta_tree: Path,
-    name: str,
-) -> None:
-    result = run_generate_delta(delta_tree, environment=DELTA_DRY_RUNS[name])
-
-    assert result.returncode == 0, result.stderr
-    assert (
-        result.stdout
-        == (DRY_RUN_FIXTURES / "generate-delta.stdout").read_text()
-    )
-    assert (
-        normalize_dry_run(result.stderr, delta_tree)
-        == (DRY_RUN_FIXTURES / f"generate-delta-{name}.stderr").read_text()
-    )
 
 
 def test_generate_delta_refuses_a_wrong_argument_count(
@@ -197,7 +169,6 @@ def test_generate_delta_with_a_vendor_needs_a_build_number(
 
     result = run_generate_delta(
         delta_tree,
-        dry_run=False,
         environment={
             "PKCS11_VENDOR": "softhsm",
             "PKCS11_MODULE": "/dev/null",
@@ -218,7 +189,6 @@ def test_generate_delta_needs_no_build_number_once_initialized(
 
     result = run_generate_delta(
         delta_tree,
-        dry_run=False,
         environment={
             "PKCS11_VENDOR": "softhsm",
             "PKCS11_MODULE": "/dev/null",
@@ -238,7 +208,6 @@ def test_generate_delta_names_the_softhsm_logs_after_itself(
 
     result = run_generate_delta(
         delta_tree,
-        dry_run=False,
         environment={**DELTA_PKCS11_ENVIRONMENT, "SOFTHSM_LOGS_DIR": str(logs)},
     )
 
@@ -250,15 +219,6 @@ def test_generate_delta_names_the_softhsm_logs_after_itself(
         exec_log.name,
     )
     assert "Calculating sha256sum for incremental" in exec_log.read_text()
-
-
-def test_generate_delta_dry_run_writes_no_files(delta_tree: Path) -> None:
-    before = {path for path in delta_tree.rglob("*") if path.is_file()}
-
-    result = run_generate_delta(delta_tree)
-
-    assert result.returncode == 0, result.stderr
-    assert {path for path in delta_tree.rglob("*") if path.is_file()} == before
 
 
 def test_generate_delta_refuses_an_unknown_vendor_first(

@@ -281,12 +281,10 @@ def test_yubihsm_keygen_handles_a_failed_log_extraction(
     assert "Failed to extract logs" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("dry_run", ("", "y"))
 def test_yubihsm_keygen_evicts_by_its_own_backups(
     tmp_path: Path,
     yubihsm: Connector,
     monkeypatch: pytest.MonkeyPatch,
-    dry_run: str,
 ) -> None:
     searched: list[Path] = []
 
@@ -308,7 +306,6 @@ def test_yubihsm_keygen_evicts_by_its_own_backups(
         YUBIHSM_KEY_CAPABILITIES="exportable-under-wrap",
         YUBIHSM_LOGS_DIR=str(tmp_path / "logs"),
         KEYMAP_FILE=str(ID2B_KEYMAP),
-        DRY_RUN=dry_run,
     )
 
     driver.initialize_post_metadata()
@@ -411,36 +408,10 @@ def test_yubihsm_keygen_attests_a_key_its_stored_certificate_does_not_name(
     )
 
 
-@pytest.mark.parametrize("stored", (True, False), ids=("stored", "none"))
-def test_yubihsm_keygen_dry_run_previews_the_attestation_it_would_make(
-    tmp_path: Path,
-    yubihsm: Connector,
-    capsys: pytest.CaptureFixture[str],
-    stored: bool,
-) -> None:
-    key = yubihsm.device.put_asymmetric_key(0x2000)
-    if stored:
-        yubihsm.device.put_certificate(0x2000, self_signed_certificate(key=key))
-    driver = _yubihsm_driver(
-        yubihsm,
-        tmp_path / "keys",
-        YUBIHSM_ONDEMAND_DOMAIN="3",
-        DRY_RUN="y",
-    )
-
-    driver.generate_cert("0x2000", "app", "RSA:4096")
-
-    captured = capsys.readouterr()
-    assert ("attest-key" in captured.out + captured.err) is not stored
-    assert not (tmp_path / "keys/0x2000.x509.pem").exists()
-
-
-@pytest.mark.parametrize("dry_run", ("", "y"), ids=("live", "dry-run"))
 def test_yubihsm_keygen_certifies_only_a_key_on_the_hsm(
     tmp_path: Path,
     yubihsm: Connector,
     capsys: pytest.CaptureFixture[str],
-    dry_run: str,
 ) -> None:
     """
     A key evicted to its backup, with its certificate left on the HSM, is
@@ -453,16 +424,12 @@ def test_yubihsm_keygen_certifies_only_a_key_on_the_hsm(
         yubihsm,
         tmp_path / "keys",
         YUBIHSM_ONDEMAND_DOMAIN="3",
-        DRY_RUN=dry_run,
     )
 
-    if dry_run:
+    with pytest.raises(KeygenError):
         driver.generate_cert("0x2000", "app", "RSA:4096")
-        assert "attest-key" in capsys.readouterr().err
-    else:
-        with pytest.raises(KeygenError):
-            driver.generate_cert("0x2000", "app", "RSA:4096")
-        assert "Key 0x2000 is not on the HSM." in capsys.readouterr().err
+
+    assert "Key 0x2000 is not on the HSM." in capsys.readouterr().err
     assert not (tmp_path / "keys/0x2000.x509.pem").exists()
 
 
