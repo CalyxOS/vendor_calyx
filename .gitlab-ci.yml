@@ -14,6 +14,6 @@ python-checks:
     - apt-get update
     - >-
       apt-get install -y --no-install-recommends
-      default-jre-headless libengine-pkcs11-openssl zip
+      default-jre-headless libengine-pkcs11-openssl opensc softhsm2 zip
     - python -m pip install -r scripts/requirements-checks.txt
     - ./scripts/check-python.sh
