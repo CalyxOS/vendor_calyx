@@ -410,8 +410,12 @@ class SigningSession:
                 environment.get("EXTRA_RELEASETOOLS_ARGS", ""),
             ),
             signing=signing_args,
-            ota=read_words(environment.get("EXTRA_OTA_ARGS", "")),
+            ota=[
+                "--enable_replace_zstd=true",
+                *read_words(environment.get("EXTRA_OTA_ARGS", "")),
+            ],
         )
+
         self.program = program
         self.extra_devices = environment.get("EXTRA_DEVICES", "").split()
         self.tmpdir: Path | None = None
