@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -108,6 +109,28 @@ def test_generate_delta_finds_its_ota_tool_in_a_source_tree(
         assert "couldn't find releasetools binary 'ota_from_target_files'" in (
             result.stderr
         )
+
+
+def test_generate_delta_allows_disabling_zstd(delta_tree: Path) -> None:
+    _install_fake_ota_tool(delta_tree)
+
+    result = run_generate_delta(
+        delta_tree,
+        environment={"EXTRA_OTA_ARGS": "--enable_replace_zstd=false"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    command = next(
+        line
+        for line in result.stderr.splitlines()
+        if "bin/ota_from_target_files " in line
+    )
+    compression_flags = [
+        argument
+        for argument in shlex.split(command)
+        if argument.startswith("--enable_replace_zstd=")
+    ]
+    assert compression_flags[-1] == "--enable_replace_zstd=false"
 
 
 def test_generate_delta_creates_incremental_and_checksum(
