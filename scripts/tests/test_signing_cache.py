@@ -9,7 +9,7 @@ from pathlib import Path
 
 from conftest import SCRIPTS_DIR, run
 
-SIGNING_CACHE = SCRIPTS_DIR / "pkcs11" / "signing_cache.py"
+SIGNING_CACHE = SCRIPTS_DIR / "signing" / "signing_cache.py"
 
 
 def apksigner_command(*, alias: str = "0x1100") -> list[str]:
