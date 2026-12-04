@@ -288,8 +288,7 @@ maybe_initialize_token_pkcs11() {
 }
 
 is_any_token_initialized_pkcs11() {
-  # Any token with a URI is considered to be initialized.
-  "$PKCS11_TOOL_BIN" --module "$PKCS11_MODULE"  --list-token-slots | grep -q '^ *uri *:' \
+  "$PKCS11_TOOL_BIN" --module "$PKCS11_MODULE"  --list-token-slots | grep -q '^ *token flags *:.*\btoken initialized\b' \
     || return $?
 }
 
