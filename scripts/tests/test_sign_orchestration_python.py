@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import hashlib
 import os
 import signal
 import stat
@@ -107,7 +108,40 @@ def sign_tree(tmp_path: Path) -> Path:
 
 
 def _write_target_files(work: Path, device: str, build: str) -> None:
-    (work / f"calyx_{device}-target_files-{build}.zip").write_bytes(b"")
+    filename = f"calyx_{device}-target_files-{build}.zip"
+    (work / filename).write_bytes(b"")
+    (work / f"{filename}.sha256sum").write_text(
+        f"{hashlib.sha256(b'').hexdigest()}  {filename}\n",
+    )
+
+
+@pytest.mark.parametrize("checksum", (None, "", "invalid\n", "0" * 64))
+def test_sign_orchestrate_refuses_unverified_target_files(
+    sign_tree: Path,
+    checksum: str | None,
+) -> None:
+    _write_target_files(sign_tree, "bramble", BUILD_NUMBER)
+    filename = f"calyx_bramble-target_files-{BUILD_NUMBER}.zip"
+    checksum_file = sign_tree / f"{filename}.sha256sum"
+    if checksum is None:
+        checksum_file.unlink()
+    else:
+        checksum_file.write_text(checksum)
+
+    result = run_sign_orchestrate(
+        sign_tree,
+        environment={"SIGN_ASSUME_YES": "y"},
+    )
+
+    assert result.returncode == 1
+    assert filename in result.stderr
+    assert result.stderr.startswith("error: ")
+    assert (
+        "Refusing to sign target files that failed verification."
+        in result.stderr
+    )
+    assert "Ready?" not in result.stdout
+    assert not (sign_tree / "archive").exists()
 
 
 def _archive_previous_build(work: Path, device: str, build: str) -> None:

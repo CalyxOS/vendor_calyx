@@ -9,6 +9,7 @@ Top-level orchestration of sign.sh.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import shlex
 import shutil
 import subprocess
@@ -232,6 +233,10 @@ class SignOrchestrator:
 
     def _run_steps(self) -> None:
         self._find_target_files()
+        self.try_(
+            "check_target_files_sha256sum",
+            self._check_target_files_sha256sum,
+        )
         self.try_("setup_log_dir", self._setup_log_dir)
         self.try_(
             "gather_signable_devices_from_metadata",
@@ -277,6 +282,55 @@ class SignOrchestrator:
             and not entry.is_symlink()
             and fnmatch.fnmatch(entry.name, "calyx_*-target_files-*.zip")
         )
+
+    def _check_target_files_sha256sum(self) -> None:
+        missing_checksums: list[str] = []
+        mismatched_files: list[str] = []
+
+        for filename in self.state.target_files:
+            checksum_file = self.cwd / f"{filename}.sha256sum"
+            try:
+                with checksum_file.open(errors="replace") as handle:
+                    fields = handle.readline().split()
+            except OSError:
+                fields = []
+
+            if not fields:
+                missing_checksums.append(checksum_file.name)
+                continue
+
+            try:
+                with (self.cwd / filename).open("rb") as handle:
+                    actual = hashlib.file_digest(handle, "sha256").hexdigest()
+            except OSError:
+                mismatched_files.append(filename)
+                continue
+
+            if actual != fields[0]:
+                mismatched_files.append(filename)
+
+        if missing_checksums:
+            print(
+                "error: the following target files are missing a valid "
+                ".sha256sum:",
+                file=sys.stderr,
+            )
+            for filename in missing_checksums:
+                print(f"  {filename}", file=sys.stderr)
+
+        if mismatched_files:
+            print(
+                "error: the following target files do not match their "
+                ".sha256sum:",
+                file=sys.stderr,
+            )
+            for filename in mismatched_files:
+                print(f"  {filename}", file=sys.stderr)
+
+        if missing_checksums or mismatched_files:
+            raise _reported_step_error(
+                "Refusing to sign target files that failed verification.",
+            )
 
     def _archive_dirs(self) -> list[str]:
         archive = self.cwd / "archive"
