@@ -259,7 +259,7 @@ copy_exported_file_to_other_dirs() {
   mkdir -p "$(dirname "$hsm_key_out_dir/$rel_source")" || return $?
   mkdir -p "$(dirname "$key_out_dir/$rel_source")" || return $?
   cp "$source" "$hsm_key_out_dir/$rel_source" || return $?
-  cp --update=none "$source" "$key_out_dir/$rel_source" || return $?
+  [ -e "$key_out_dir/$rel_source" ] || cp "$source" "$key_out_dir/$rel_source" || return $?
 }
 
 copy_derived_public_key() {
@@ -267,7 +267,7 @@ copy_derived_public_key() {
   local rel_source
   rel_source=$(realpath --relative-to="$key_out_dir" "$source") || return $?
   mkdir -p "$(dirname "$hsm_key_out_dir/$rel_source")" || return $?
-  cp --update=none "$source" "$hsm_key_out_dir/$rel_source" || return $?
+  [ -e "$hsm_key_out_dir/$rel_source" ] || cp "$source" "$hsm_key_out_dir/$rel_source" || return $?
 }
 
 limit_keygen_ondemand_objects() {
