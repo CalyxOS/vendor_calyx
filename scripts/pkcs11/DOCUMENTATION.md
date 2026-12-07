@@ -377,6 +377,9 @@ and extracts the audit log after each signing command.
 Each helper checks the server's signature against the key's public key or certificate on disk.
 When the server is not running or cannot sign, a YubiHSM signature fails.
 A SoftHSM release runs no server, and its helpers sign through PKCS#11.
+They sign one at a time,
+because SoftHSM's file object store can fail to load the token
+if multiple processes open it at the same time.
 
 ### KMS-based APK signing
 

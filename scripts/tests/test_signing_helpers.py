@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import io
 from pathlib import Path
@@ -22,6 +23,7 @@ from conftest import (
 )
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from signing import signing_helpers
 from software_rsa import avb_input
 
 
@@ -263,3 +265,35 @@ def test_avb_helper_names_a_key_file_it_cannot_load(
 
     with pytest.raises(ValueError, match="holds no usable PEM public key"):
         helper.main(["SHA256_RSA2048", str(public_key)])
+
+
+def lock_is_held(path: Path) -> bool:
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        return False
+
+
+def test_softhsm_signature_holds_the_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock_path = tmp_path / ".local/share/softhsm/signing.lock"
+    monkeypatch.delenv("SIGNING_SERVER_SOCKET", raising=False)
+    monkeypatch.setenv("PKCS11_VENDOR", "softhsm")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    held_while_signing: list[bool] = []
+
+    def pkcs11_sign() -> bytes:
+        held_while_signing.append(lock_is_held(lock_path))
+        return b"signature"
+
+    signature = signing_helpers.sign("releasekey", b"digest", pkcs11_sign)
+
+    assert signature == b"signature"
+    assert held_while_signing == [True]
+    assert not lock_is_held(lock_path)

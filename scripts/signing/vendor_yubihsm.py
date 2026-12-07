@@ -13,7 +13,6 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
-import fcntl
 import os
 import re
 import struct
@@ -24,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
+from .files import exclusive_lock
 from .vendor_yubihsm_connector import (
     YubiHsmConnector,
     connector_config_from_environment,
@@ -69,12 +69,9 @@ def yubihsm_lock(lock_path: str | None) -> Generator[None, None, None]:
     if not lock_path:
         yield
         return
-    with open(lock_path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+
+    with exclusive_lock(Path(lock_path)):
+        yield
 
 
 def restart_connector() -> None:

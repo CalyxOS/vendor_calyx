@@ -3,14 +3,34 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 """
-Writing files so that a reader never sees one half written.
+Writing files so that a reader never sees one half written, and locking
+files between processes.
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import secrets
+from collections.abc import Generator
 from pathlib import Path
+
+
+@contextlib.contextmanager
+def exclusive_lock(path: Path) -> Generator[None, None, None]:
+    """
+    Hold an exclusive flock on a lock file for a with block.
+
+    Args:
+        path: The lock file, created when missing.
+    """
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def write_file_atomically(path: Path, data: bytes) -> None:

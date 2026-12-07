@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn
 
+from .files import exclusive_lock
 from .pkcs11 import Pkcs11Backend, Pkcs11Config
 from .yubihsm_session_service import sign_digest_through_server
 
@@ -115,6 +116,11 @@ def sign(
     or through pkcs11_sign() when no server answers and PKCS11_VENDOR is
     not yubihsm.
 
+    For SoftHSM, hold a lock file in ~/.local/share/softhsm while
+    pkcs11_sign() runs.
+    SoftHSM's file object store can fail to load the token if multiple
+    processes open it at the same time.
+
     Args:
         key_name: The key's name.
         digest: The digest the server signs.
@@ -135,9 +141,18 @@ def sign(
         )
         if signature is not None:
             return signature
-    if os.environ.get("PKCS11_VENDOR") == "yubihsm":
+
+    vendor = os.environ.get("PKCS11_VENDOR")
+    if vendor == "yubihsm":
         raise RuntimeError(
             f"The signing server did not sign with {key_name}, and YubiHSM "
             "keys sign only through it.",
         )
-    return pkcs11_sign()
+
+    if vendor != "softhsm":
+        return pkcs11_sign()
+
+    lock_path = Path.home() / ".local/share/softhsm/signing.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with exclusive_lock(lock_path):
+        return pkcs11_sign()
