@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 The Calyx Institute
+  SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <bool name="setup_compat_light_status_bar">false</bool>
+    <bool name="setup_compat_light_navigation_bar">false</bool>
+    <color name="setup_compat_navigation_bar_bg_color">@android:color/system_surface_container_dark</color>
+    <color name="setup_compat_footer_bar_bg_color">@android:color/system_surface_container_dark</color>
+    <color name="setup_compat_footer_bar_more_to_scroll_bg_color">@android:color/system_surface_container_dark</color>
+    <color name="setup_compat_footer_primary_button_bg_color">@android:color/system_primary_dark</color>
+    <color name="setup_compat_footer_primary_button_text_color">@android:color/system_on_primary_dark</color>
+    <color name="setup_compat_footer_secondary_button_text_color">@android:color/system_on_surface_dark</color>
+    <color name="setup_compat_footer_button_disabled_bg_color">@android:color/system_secondary_container_dark</color>
+    <color name="setup_compat_primary_button_disabled_text_color">@android:color/system_on_secondary_container_dark</color>
+    <color name="setup_compat_secondary_button_disabled_text_color">@android:color/system_on_surface_variant_dark</color>
+    <color name="setup_design_layout_bg_color">@android:color/system_surface_container_dark</color>
+    <color name="setup_design_header_area_background_color">@android:color/system_surface_container_dark</color>
+    <color name="setup_design_header_text_color">@android:color/system_on_surface_dark</color>
+    <color name="setup_design_description_text_color">@android:color/system_on_surface_dark</color>
+    <color name="setup_design_content_text_color">@android:color/system_on_surface_dark</color>
+</resources>
