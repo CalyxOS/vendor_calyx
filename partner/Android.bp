@@ -1,0 +1,12 @@
+//
+// SPDX-FileCopyrightText: 2026 The Calyx Institute
+// SPDX-License-Identifier: Apache-2.0
+//
+
+android_app {
+    name: "CalyxSetupPartner",
+    srcs: ["src/**/*.kt"],
+    static_libs: ["setupcompat"],
+    sdk_version: "system_current",
+    product_specific: true,
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 The Calyx Institute
+  SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.calyxos.setupwizard.partner">
+
+    <application>
+        <provider
+            android:name=".PartnerConfigProvider"
+            android:authorities="com.google.android.setupwizard.partner"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -74,6 +74,7 @@ PRODUCT_PACKAGES += \
 
 # SetupWizard
 PRODUCT_PACKAGES += \
+    CalyxSetupPartner \
     CalyxSetupWizard \
     LupinInstaller
 
