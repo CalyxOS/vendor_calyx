@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "d2dc4306_8feef4f3",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 1000235
+      },
+      "writtenOn": "2026-12-11T14:27:31Z",
+      "side": 1,
+      "message": "This was the easiest and most maintainable way to ensure SuW matches the figma and doesn\u0027t inherit the system material you theme",
+      "revId": "fb34068826bd06ce9d0ab891803876119d018775",
+      "serverId": "35266860-6252-469c-a67d-185064479fc0"
+    }
+  ]
+}
