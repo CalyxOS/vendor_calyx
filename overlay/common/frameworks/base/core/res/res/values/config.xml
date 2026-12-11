@@ -178,6 +178,6 @@
          Color  - `home_wallpaper` (for color extraction) or a comma-separated list of
                   hexadecimal int (#FFcc99,#aabbcc). -->
     <string-array name="theming_defaults" translatable="false">
-        <item>*|TONAL_SPOT|#2d1e2f</item>
+        <item>*|TONAL_SPOT|#0ead69</item>
     </string-array>
 </resources>
