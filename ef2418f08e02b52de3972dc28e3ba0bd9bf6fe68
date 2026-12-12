@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "99e53896_bdd61781",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 1000235
+      },
+      "writtenOn": "2026-12-12T16:23:11Z",
+      "side": 1,
+      "message": "We can squash this into 49545 when SuW moves out of staging",
+      "revId": "ef2418f08e02b52de3972dc28e3ba0bd9bf6fe68",
+      "serverId": "35266860-6252-469c-a67d-185064479fc0"
+    }
+  ]
+}
